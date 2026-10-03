@@ -74,6 +74,7 @@ data TransactionStage
   | SnapshotNotExists ConfigVM ProxmoxSnapshotCreate
   | VMRollbacked ConfigVM String
   | CommandExecuted String TransactionCommand
+  | FileExists String ProxmoxFileWriteRequest
   deriving (Show, Eq)
 
 data TransactionAction
@@ -102,6 +103,7 @@ data TransactionAction
   | DestroyBridge ProxmoxNetworkCreate
   | UpdateNodeNetworks
   | ExecuteCommand String TransactionCommand
+  | WriteFile String ProxmoxFileWriteRequest
   deriving (Show, Eq)
 
 data DeployTarget = Deploy | Destroy deriving (Show, Eq)

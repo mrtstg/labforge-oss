@@ -24,7 +24,7 @@ data ProxmoxFileWriteRequest = ProxmoxFileWriteRequest
   { fileContent :: !Text
   , filePath    :: !FilePath
   , fileEncode  :: !Bool
-  } deriving Show
+  } deriving (Show, Eq, Ord)
 
 encodeFileRequest :: ProxmoxFileWriteRequest -> ProxmoxFileWriteRequest
 encodeFileRequest o = o { fileContent = (encodeBase64 . fileContent) o, fileEncode = False }

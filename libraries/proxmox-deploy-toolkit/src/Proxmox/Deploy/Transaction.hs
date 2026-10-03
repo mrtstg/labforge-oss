@@ -509,6 +509,25 @@ executeTransactionAction (AllocateDisk vmName diskConfig) = do
             (Right False) -> throwError (AllocationFailed vmName diskConfig)
             _             -> pure ()
         _anyOther -> $(logWarn) $ T.pack $ "VM with VMID " <> show vmid <> " not found."
+executeTransactionAction (WriteFile vmName fileReq') = do
+  let fileReq = encodeFileRequest fileReq'
+  (TransactionState { transactionDeployConfig = deployConfig,.. }) <- get
+  data' <- transactionDataGetF
+  case getVMID vmName data' deployConfig of
+    Nothing -> $(logWarn) $ T.pack $ "VM " <> vmName <> " has no allocated VMID"
+    (Just vmid) -> do
+      vms <- defaultRetryClient' transactionProxmoxState getClusterVMs >>= defaultClientErrorWrapper
+      case findQEMUResourceById vmid vms of
+        (Just (QEMUResource { .. })) -> do
+          $(logInfo) "Checking is agent is present and running"
+          (ProxmoxResponse { proxmoxData = agentInfo }) <- defaultRetryClient' transactionProxmoxState (getAgentInfo resourceNode vmid) >>= defaultClientErrorWrapper
+          case agentInfo of
+            Nothing -> $(logWarn) $ "QEMU agent is not running on server"
+            (Just _) -> do
+              -- TODO: check enabled commands
+              _ <- defaultRetryClient' transactionProxmoxState (postAgentFile resourceNode resourceVMID fileReq) >>= defaultClientErrorWrapper
+              pure ()
+        _anyOther -> $(logWarn) $ T.pack $ "VM with VMID " <> show vmid <> " not found."
 executeTransactionAction (ExecuteCommand vmName TransactionCommand {commandStdin=commandStdin, commandId=commandId', commandArgs=commandArgs}) = do
   (TransactionState { transactionDeployConfig = deployConfig,.. }) <- get
   data' <- transactionDataGetF
@@ -896,6 +915,8 @@ planTransactionActions stages bridges sdnZones sdnNetworks storages vmMap state'
     helper ts (actions ++ acc)
   helper ((TS.CommandExecuted vm cmd):ts) acc = do
     helper ts (ExecuteCommand vm cmd:acc)
+  helper ((TS.FileExists vm fs):ts) acc = do
+    helper ts (WriteFile vm fs:acc)
 
 genericPowerFunction :: VM.ProxmoxVMStatus -> ConfigVM -> StatefulTransactionT [TransactionAction]
 genericPowerFunction targetStatus vmConfig = do
