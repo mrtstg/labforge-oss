@@ -8,6 +8,7 @@ module Proxmox.Utils.Parsers
   , nullMaybeWrapper
   , variableBooleanParser
   , limitedNumberParser
+  , stringParser
   ) where
 
 import           Data.Aeson
@@ -29,10 +30,12 @@ variableBooleanParser _ = error "Invalid boolean value!"
 
 nullMaybeWrapper :: MonadFail f => Maybe Value -> (Value -> f a) -> f (Maybe a)
 nullMaybeWrapper Nothing _       = pure Nothing
+nullMaybeWrapper (Just Null) _   = pure Nothing
 nullMaybeWrapper (Just v) parser = parser v <&> Just
 
 nullDefaultWrapper :: MonadFail f => Maybe Value -> a -> (Value -> f a) -> f a
 nullDefaultWrapper Nothing def _     = pure def
+nullDefaultWrapper (Just Null) def _ = pure def
 nullDefaultWrapper (Just v) _ parser = parser v
 
 notNullWrapper :: MonadFail f => Maybe Value -> (Value -> f a) -> f a
@@ -42,7 +45,7 @@ notNullWrapper (Just v) parser = parser v
 nonEmptyStringParser Nothing            = pure Nothing
 nonEmptyStringParser (Just (String "")) = pure Nothing
 nonEmptyStringParser (Just (String v))  = (pure . Just . T.unpack) v
-nonEmptyStringParser _                  = fail "Invalid value type"
+nonEmptyStringParser _                  = fail "Invalid value type: expected string"
 
 replaceEmptyStringWithNumber :: String -> String
 replaceEmptyStringWithNumber "" = "0"
@@ -53,6 +56,10 @@ limitedNumberParser f errorText value= do
   v <- intStringParser value
   if (not . f) v then fail errorText else pure v
 
+stringParser :: MonadFail f => Value -> f (Maybe String)
+stringParser (String v) = (pure . pure . T.unpack) v
+stringParser _          = pure Nothing
+
 intStringParser :: MonadFail f => Value -> f Int
 intStringParser (String v) = do
   let vs = (replaceEmptyStringWithNumber . T.unpack) v
@@ -62,7 +69,7 @@ intStringParser (String v) = do
 intStringParser (Number v) = case toBoundedInteger v of
   Nothing  -> fail "Failed to convert number"
   (Just i) -> pure i
-intStringParser _ = fail "Invalid value type"
+intStringParser _ = fail "Invalid value type: expected int"
 
 floatStringParser :: (Read a, RealFloat a, MonadFail f) => Value -> f a
 floatStringParser (String v) = do
@@ -71,4 +78,4 @@ floatStringParser (String v) = do
     Nothing  -> fail $ "Failed to parse string to float: " <> vs
     (Just i) -> pure i
 floatStringParser (Number v) = pure (toRealFloat v)
-floatStringParser _ = fail "Invalid value type"
+floatStringParser _ = fail "Invalid value type: expected float"

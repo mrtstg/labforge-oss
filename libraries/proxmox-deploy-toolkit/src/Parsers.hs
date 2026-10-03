@@ -24,6 +24,7 @@ module Parsers
   , limitedNumberParser
   , nonEmptyObjectParser
   , limitedFloatParser
+  , nonEmptyDefaultStringParser
   ) where
 
 import           Data.Aeson
@@ -62,13 +63,18 @@ nonEmptyObjectParser Nothing            = pure Nothing
 nonEmptyObjectParser (Just Null)        = pure Nothing
 nonEmptyObjectParser (Just (String "")) = pure Nothing
 nonEmptyObjectParser (Just (String v))  = (parseJSON . String) v
-nonEmptyObjectParser _                  = fail "Invalid value type"
+nonEmptyObjectParser (Just v@(Object _)) = parseJSON v
+nonEmptyObjectParser _                  = fail "Invalid value type: expected object or json-string"
 
 nonEmptyStringParser Nothing            = pure Nothing
 nonEmptyStringParser (Just Null)        = pure Nothing
 nonEmptyStringParser (Just (String "")) = pure Nothing
 nonEmptyStringParser (Just (String v))  = (pure . Just . T.unpack) v
-nonEmptyStringParser _                  = fail "Invalid value type"
+nonEmptyStringParser _                  = fail "Invalid value type: expected string"
+
+nonEmptyDefaultStringParser defaultValue (Just (String "")) = pure defaultValue
+nonEmptyDefaultStringParser _ (Just (String v))             = pure (T.unpack v)
+nonEmptyDefaultStringParser defaultValue _                  = pure defaultValue
 
 replaceEmptyStringWithNumber :: String -> String
 replaceEmptyStringWithNumber "" = "0"
@@ -93,7 +99,7 @@ intStringParser (String v) = do
 intStringParser (Number v) = case toBoundedInteger v of
   Nothing  -> fail "Failed to convert number"
   (Just i) -> pure i
-intStringParser _ = fail "Invalid value type"
+intStringParser _ = fail "Invalid value type: expected int"
 
 floatStringParser :: (Read a, RealFloat a, MonadFail f) => Value -> f a
 floatStringParser (String v) = do
@@ -102,4 +108,4 @@ floatStringParser (String v) = do
     Nothing  -> fail $ "Failed to parse string to float: " <> vs
     (Just i) -> pure i
 floatStringParser (Number v) = pure (toRealFloat v)
-floatStringParser _ = fail "Invalid value type"
+floatStringParser _ = fail "Invalid value type: expected float"
