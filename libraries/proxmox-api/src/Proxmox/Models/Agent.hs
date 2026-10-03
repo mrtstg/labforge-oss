@@ -8,11 +8,13 @@ module Proxmox.Models.Agent
   , ProxmoxExecResponse(..)
   , ProxmoxFileWriteRequest(..)
   , agentEnabledCommands
+  , encodeFileRequest
   ) where
 
 import           Data.Aeson
-import qualified Data.Aeson.KeyMap     as KM
-import           Data.Text             (Text)
+import qualified Data.Aeson.KeyMap         as KM
+import           Data.Text                 (Text)
+import           Data.Text.Encoding.Base64
 import           Proxmox.Utils.Parsers
 
 agentEnabledCommands :: ProxmoxAgentInfo -> [ProxmoxAgentCommand]
@@ -23,6 +25,9 @@ data ProxmoxFileWriteRequest = ProxmoxFileWriteRequest
   , filePath    :: !FilePath
   , fileEncode  :: !Bool
   } deriving Show
+
+encodeFileRequest :: ProxmoxFileWriteRequest -> ProxmoxFileWriteRequest
+encodeFileRequest o = o { fileContent = (encodeBase64 . fileContent) o, fileEncode = False }
 
 instance ToJSON ProxmoxFileWriteRequest where
   toJSON (ProxmoxFileWriteRequest { .. }) = object
