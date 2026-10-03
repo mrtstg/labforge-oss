@@ -16,6 +16,7 @@ import qualified Data.Map                   as M
 import           Data.Text
 import           Network.HTTP.Conduit
 import           Proxmox.Models
+import           Proxmox.Models.Agent
 import           Proxmox.Models.Cluster
 import           Proxmox.Models.Network     (ProxmoxNetwork,
                                              ProxmoxNetworkCreate,
@@ -74,6 +75,10 @@ type ProxmoxAPI = "version" :> Get '[JSON] (ProxmoxResponse ProxmoxVersion)
   :<|> "nodes" :> NodeNameCapture :> "network" :> Capture "ifaceName" Text :> Delete '[JSON] (ProxmoxResponse ())
   :<|> "nodes" :> NodeNameCapture :> "network" :> ReqBody '[JSON] ProxmoxNetworkCreate :> Post '[JSON] (ProxmoxResponse ())
   :<|> "cluster" :> "resources" :> QueryParam "type" Text :> Get '[JSON] (ProxmoxResponse [ClusterResource])
+  :<|> "nodes" :> NodeNameCapture :> "qemu" :> VMIDCapture :> "agent" :> "info" :> Get '[JSON] (ProxmoxResponse (Maybe ProxmoxAgentInfo))
+  :<|> "nodes" :> NodeNameCapture :> "qemu" :> VMIDCapture :> "agent" :> "exec" :> ReqBody '[JSON] ProxmoxExecRequest :> Post '[JSON] (ProxmoxResponse ProxmoxPIDWrapper)
+  :<|> "nodes" :> NodeNameCapture :> "qemu" :> VMIDCapture :> "agent" :> "exec-status" :> QueryParam "pid" Int :> Get '[JSON] (ProxmoxResponse ProxmoxExecResponse)
+  :<|> "nodes" :> NodeNameCapture :> "qemu" :> VMIDCapture :> "agent" :> "file-write" :> ReqBody '[JSON] ProxmoxFileWriteRequest :> Post '[JSON] (ProxmoxResponse ())
 
 runProxmoxState :: ProxmoxState -> ProxmoxM a -> IO a
 runProxmoxState = flip runReaderT

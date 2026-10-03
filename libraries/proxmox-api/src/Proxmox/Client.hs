@@ -1,8 +1,9 @@
-{-# LANGUAGE DataKinds         #-}
-{-# LANGUAGE DeriveGeneric     #-}
-{-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE RecordWildCards   #-}
-{-# LANGUAGE TypeOperators     #-}
+{-# LANGUAGE DataKinds          #-}
+{-# LANGUAGE DeriveGeneric      #-}
+{-# LANGUAGE NumericUnderscores #-}
+{-# LANGUAGE OverloadedStrings  #-}
+{-# LANGUAGE RecordWildCards    #-}
+{-# LANGUAGE TypeOperators      #-}
 module Proxmox.Client
   ( getVersion
   , getVMConfig
@@ -43,9 +44,15 @@ module Proxmox.Client
   , createNodeInterface
   , getClusterResources
   , getClusterVMs -- TODO: add more cluster filters
+  , getAgentInfo
+  , postAgentExec
+  , getAgentExec
+  , postAgentFile
+  , waitAgentExec
   ) where
 
 
+import           Control.Concurrent
 import           Control.Monad.Except      (throwError)
 import           Control.Monad.IO.Class    (liftIO)
 import           Control.Monad.Reader      (ask)
@@ -61,6 +68,7 @@ import           Network.HTTP.Client       (defaultManagerSettings, newManager,
                                             responseStatus)
 import           Network.HTTP.Types        (Status (..))
 import           Proxmox.Models
+import           Proxmox.Models.Agent
 import           Proxmox.Models.Cluster
 import           Proxmox.Models.Network
 import           Proxmox.Models.Node
@@ -74,6 +82,7 @@ import           Proxmox.Schema
 import           Servant.API
 import           Servant.Client
 import qualified Servant.Client.Streaming  as S
+import           System.Timeout
 
 api :: Proxy ProxmoxAPI
 api = Proxy
@@ -106,7 +115,28 @@ getVersion
   :<|> applyNodeNetworks
   :<|> deleteNodeInterface
   :<|> createNodeInterface
-  :<|> getClusterResources = client api
+  :<|> getClusterResources
+  :<|> getAgentInfo
+  :<|> postAgentExec
+  :<|> getAgentExec
+  :<|> postAgentFile = client api
+
+waitAgentExec :: Text -> Int -> Int -> Int -> ClientM (Either String ProxmoxExecResponse)
+waitAgentExec nodeName vmid commandId timeoutTime = let
+  f :: ClientM ProxmoxExecResponse
+  f = do
+    (ProxmoxResponse { proxmoxData = d }) <- getAgentExec nodeName vmid (Just commandId)
+    if not $ execExited d then do
+      _ <- liftIO $ threadDelay 3_000_000
+      f
+    else pure d
+  in do
+  state <- ask
+  r <- liftIO $ timeout timeoutTime (runClientM f state)
+  case r of
+    Nothing            -> pure (Left "Task reached timeout")
+    (Just (Left e))    -> pure (Left . show $ e)
+    (Just (Right res)) -> (pure . pure) res
 
 getClusterVMs :: ClientM [ClusterResource]
 getClusterVMs = getClusterResources (Just "vm") >>= \(ProxmoxResponse v _) -> pure v
