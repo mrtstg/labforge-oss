@@ -12,11 +12,16 @@
 Основная информация расположена в каталоге `labforge-docs` в виде mkdocs-проекта, который можно запустить при помощи команд:
 
 ```bash
+cd labforge-docs
 poetry install --no-root # потребуется пакетный менеджер Poetry
 poetry run mkdocs serve
 ```
 
-Также документация идет в комплекте nginx-образа дистрибутива и доступна по [данной ссылке](https://labforge.mrtstg.ru).
+Документация также включена в nginx-образ дистрибутива и доступна по адресу
+`https://<домен Labforge>/docs/`. Для обычной установки рекомендуется готовый
+[GitHub bundle](https://github.com/mrtstg/labforge-oss/releases): начните с
+[требований](labforge-docs/docs/install-guide/requirements.md) и
+[инструкции установщика](labforge-docs/docs/install-guide/installer.md).
 
 ## Запуск проекта
 
