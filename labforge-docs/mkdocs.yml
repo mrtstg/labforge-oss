@@ -43,6 +43,7 @@ nav:
     - Конфигурация сервисов: dev-guide/configuration.md
     - Справочник по API: dev-guide/api.md
     - Общие библиотеки: dev-guide/libraries.md
+    - "VNC: сборка и проверка релиза": dev-guide/vnc.md
     - "jobservice: конвейер развертывания": dev-guide/jobservice.md
   - Руководство пользователя: 
     - Вход и работа со стендами: user-guide/index.md
