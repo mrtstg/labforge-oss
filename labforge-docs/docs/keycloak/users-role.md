@@ -31,30 +31,30 @@
 
 После успешного входа, выберите опцию "Users":
 
-![Настройка ролей: keycloak-users](./images/keycloak-users.png)
+![Список пользователей realm](./images/keycloak-users.png)
 
 При помощи кнопок навигации или раздела поиска (поиск производится по
 разным атрибутам) найдите нужного пользователя и перейдите на его
 страницу, нажав на имя.
 
-![Настройка ролей: keycloak-user-page](./images/keycloak-user-page.png)
+![Карточка пользователя Keycloak](./images/keycloak-user-page.png)
 
 Далее, выберите вкладку "Role mapping". На ней вы можете увидеть присвоенные
 роли и назначить новые. Нажмите на кнопку "Assign role" для этого.
 
-![Настройка ролей: keycloak-role-mapping](./images/keycloak-role-mapping.png)
+![Вкладка Role mapping пользователя](./images/keycloak-role-mapping.png)
 
 По умолчанию в меню стоит фильтр, который отображает роли, созданные в системе
 к каким-либо клиентам. 
 
-![Настройка ролей: keycloak-assign-role](./images/keycloak-assign-role.png)
+![Выбор назначаемой realm-роли](./images/keycloak-assign-role.png)
 
 Роли Labforge создаются на уровне Realm, поэтому переключите
 фильтр со значения "Filter by clients" на "Filter by realm roles". 
 Далее, выберите требуемые роли согласно списку. **Для доступа к системе
 как пользователя дополнительных ролей не требуется**.
 
-![Настройка ролей: keycloak-assign-role-2](./images/keycloak-assign-role-2.png)
+![Результат назначения роли пользователю](./images/keycloak-assign-role-2.png)
 
 
 ## Роли для людей и управления

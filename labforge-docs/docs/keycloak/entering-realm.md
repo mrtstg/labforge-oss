@@ -5,13 +5,13 @@
 Если у вас есть доступ, вы можете перейти в нужную область управления при помощи опции "Портал". При использовании
 системных ролей, вам будет доступно управление пользователями и группами
 
-![Вход в Keycloak: keycloak-portal](./images/keycloak-portal.png)
+![Ссылка на администрирование в меню Labforge](./images/keycloak-portal.png)
 
 ## Вход через администратора Keycloak
 
 После установки системы, воспользуйтесь доменом выделеным для системы авторизации и перейдите по нему. Вы увидите окно примерно следующего содержания:
 
-![Вход в Keycloak: keycloak-login](./images/keycloak-login.png)
+![Страница входа в административную консоль Keycloak](./images/keycloak-login.png)
 
 Если вы не удаляли временного администратора, то можете воспользоваться данными из файла 
 `docker.env` - полями `KC_BOOTSTRAP_ADMIN_USERNAME` и `KC_BOOTSTRAP_ADMIN_PASSWORD`. В противном случае, используйте
@@ -25,15 +25,15 @@
     в realm из `KEYCLOAK_REALM` (по умолчанию `ln2`). Realm "Master" - стандартный Realm для управления Keycloak. В нем вы можете создавать администраторские УЗ
     для управления Keycloak, **но пользователями Labforge они не будут**.
 
-![Вход в Keycloak: keycloak-panel](./images/keycloak-panel.png)
+![Главная страница административной консоли Keycloak](./images/keycloak-panel.png)
 
 Для перехода в нужный нам Realm воспользуйтесь опцией "Manage realms". Откроется список всех Realm:
 
-![Вход в Keycloak: keycloak-realms](./images/keycloak-realms.png)
+![Выбор realm в консоли Keycloak](./images/keycloak-realms.png)
 
 Выберите realm из `KEYCLOAK_REALM`, по умолчанию `ln2`, нажав на его название. Мы попадем в аналогичную главной странице, но с надписью нашего Realm.
 
-![Вход в Keycloak: keycloak-ln2](./images/keycloak-ln2.png)
+![Realm Labforge в консоли Keycloak](./images/keycloak-ln2.png)
 
 **Вы перешли в нужный Realm!** Можете вернуться к основному руководству, если пришли от него
 

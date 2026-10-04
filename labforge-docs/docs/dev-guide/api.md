@@ -6,7 +6,22 @@
 Требования ролей проверяются обработчиками, а не только наличием заголовка.
 
 Ниже приведено описание HTTP-эндпоинтов каждого сервиса. Описание основано на определениях схем в библиотеке
-`libraries/api-common` (каталоги `*/Schema.hs`).
+`libraries/api-common` (каталоги `*/Schema.hs`) и проверках в обработчиках.
+Это справочник текущих исходников: для установленного bundle сверяйте его
+версию, роли и параметры, не только URL. Обычным пользователям достаточно
+[руководства студента](../user-guide/index.md) или [преподавателя](../usage-guide/index.md).
+
+!!! warning "Некоторые GET изменяют ресурсы"
+
+    GET развертывания, destroy, hide, power, snapshot/rollback и HTML copy/delete/cancel
+    выполняют изменения. Не используйте их для health checks, предварительного
+    просмотра ссылок, автоматического повторения или сканирования API.
+    Принятие асинхронной операции не означает её завершения в PVE.
+
+JSON-запросам нужен `Content-Type: application/json`. Используйте токен
+с требуемыми realm-ролями и правом на конкретный объект; служебные client
+secrets и PVE token не заменяют пользовательский Bearer.
+Пагинация/правила владения и snapshot policy могут дополнительно ограничивать результат.
 
 ## Общие сущности
 
@@ -23,6 +38,8 @@
 ```
 
 Страницы передаются параметром запроса `?page=<номер>`, начиная с 1.
+`pageSize` задаёт сервис, это не универсальный входной параметр. Пример выше
+показывает форму полей, а не реальную страницу из 100 пустых объектов.
 
 ### Ошибки
 
@@ -35,6 +52,19 @@
   "context": null
 }
 ```
+
+HTTP status и `type` проверяйте вместе; `context` может быть `null` или
+объектом с дополнительными данными, например `message`. Не ожидайте поле
+`message` вместо верхнего `error`. Ошибки reverse proxy, HTML и WebSocket
+не обязаны иметь эту JSON-форму.
+
+| Ситуация | Что проверить |
+|----------|---------------|
+| `401` / `403` | Срок токена, роли и владение объектом; повторный вход после изменения ролей |
+| `400` / `404` | Поля JSON, реальные ID и состояние объекта; status не везде унифицирован |
+| `409` snapshot/power | Недавний запрос; не отправлять действие многократно |
+| `429` `taskConflict` | Задача с conflict key уже существует; проверить очередь/задачи |
+| `5xx` | Журнал конкретного сервиса и [сбор данных для поддержки](../admin-guide/support.md) |
 
 ## auth-service
 
@@ -74,7 +104,7 @@
 | GET | `/api/cluster/nodes/{name}` | Информация о ноде по имени. Требует роль `cluster-admin` |
 | POST | `/api/cluster/nodes` | Добавление ноды (`ClusterNode`). Требует роль `cluster-admin` |
 | DELETE | `/api/cluster/nodes/{name}` | Удаление ноды. Требует роль `cluster-admin` |
-| GET | `/api/cluster/deploy/node` | Выбор доступной ноды для развертывания (с учётом нагрузки и занятых VMID) |
+| GET | `/api/cluster/deploy/node` | Выбор доступной ноды для развертывания (с учётом нагрузки и занятых VMID). Требует `cluster-admin` |
 | GET | `/api/cluster/vm/{vmid}/node` | Поиск ноды, на которой запущена VM по VMID (`qemu/<vmid>`). Требует роль `websockify-service` |
 
 ### ClusterNode (JSON)
@@ -82,12 +112,18 @@
 ```json
 {
   "name": "pve-1",
-  "apiUrl": "https://192.168.1.101:8006/api2/json",
-  "ignoreSSL": true,
-  "apiToken": "root@pam!token=...",
+  "apiUrl": "https://pve.example:8006/api2/json",
+  "ignoreSSL": false,
+  "apiToken": "labforge@pve!service=replace-with-token-secret",
   "startVMID": 100
 }
 ```
+
+В `ClusterNode` URL включает `/api2/json`, токен задаётся без префикса
+`PVEAPIToken=`; это отличается от Go gateway. Пример требует реальных
+имени ноды, DNS/CA и отдельного PVE-токена. Ответы узлов содержат токен:
+не публикуйте их. Удаление узла в текущем обработчике имеет
+[известное ограничение](../known-issues.md#cluster-node-delete).
 
 ## deployment-api
 
@@ -103,7 +139,12 @@
 | POST | `/api/deployment/templates` | Создание образа (`ConfigTemplate`). Требует `image-admin` |
 | POST | `/api/deployment/templates/names/list` | Поиск образов по списку имён. Требует `image-view`/`image-admin` |
 
-`ConfigTemplate` содержит поля `name` (название) и `id` (VMID шаблона в Proxmox).
+`ConfigTemplate` содержит `name` (уникальное имя), `id` (VMID шаблона PVE),
+необязательные `envPath` (JSON default `/usr/bin/env`) и `env` (объект строк
+либо строки `KEY=value`; default пустой). Веб-форма содержит имя и VMID.
+Минимальный JSON: `{"name":"debian-template","id":10001}`.
+Регистрация не клонирует VM; DELETE удаляет запись образа, а не PVE-шаблон.
+Подробнее — [подготовка образа](../usage-guide/image-management.md).
 
 ### Работа с шаблонами развертывания
 
@@ -112,7 +153,7 @@
 | GET | `/api/deployment/deployments?page=` | Список шаблонов развертывания. Требует `deployment-admin` или `deployment-create` |
 | POST | `/api/deployment/deployments` | Создание шаблона (`DeploymentCreate`). Требует `deployment-admin`/`deployment-create` |
 | GET | `/api/deployment/deployments/{id}` | Информация о шаблоне. Доступ владельцу/админу |
-| DELETE | `/api/deployment/deployments/{id}` | Удаление шаблона. Только если нет незавершённых экземпляров |
+| DELETE | `/api/deployment/deployments/{id}` | Удаление шаблона. Только если нет никаких записей экземпляров этого шаблона |
 | PATCH | `/api/deployment/deployments/{id}` | Обновление шаблона (`DeploymentCreate`) |
 | GET | `/api/deployment/deployments/{id}/deploy/group?group=` | Развернуть стенды на группу |
 | GET | `/api/deployment/deployments/{id}/destroy/group?group=&force=` | Уничтожить стенды группы (`force` — принудительно) |
@@ -122,6 +163,14 @@
 | GET | `/api/deployment/deployments/{id}/instances?page=&group=` | Список экземпляров шаблона |
 | GET | `/api/deployment/deployments/{id}/instances/stats?group=` | Статистика по состояниям экземпляров |
 | GET | `/api/deployment/ownership/deployment/{userId}?page=` | Шаблоны, которыми владеет пользователь |
+
+Групповые действия требуют владения шаблоном/административного доступа.
+`group` — имя группы Keycloak; состав берётся на момент операции.
+`force` — целое, принудительный режим при ненулевом значении.
+`on`, `delete`, `rollback` — **QueryFlag**, а не JSON-поля; передавайте,
+например, `?on` или `?delete`, а не рассчитывайте на трактовку `on=false`.
+Маска — [список имён VM или исключений](../usage-guide/action-mask.md).
+Не используйте `force` для обхода разбора незавершённых PVE-операций.
 
 ### Аллокация ресурсов
 
@@ -142,7 +191,7 @@
 | GET | `/api/deployment/instances/{id}/destroy` | Уничтожить экземпляр |
 | GET | `/api/deployment/instances/{id}/snapshot?snapname=&mask=&delete=&rollback=` | Снапшот/откат/удаление для экземпляра |
 | PATCH | `/api/deployment/instances/{id}` | Частичное обновление (`DeploymentPatch`). Требует `deployment-instance-admin` |
-| DELETE | `/api/deployment/instances/{id}` | Удалить запись экземпляра |
+| DELETE | `/api/deployment/instances/{id}` | Удалить **запись**, без destroy VM/сетей; владелец шаблона/админ |
 | POST | `/api/deployment/instances/{id}/log` | Добавить строку в лог развертывания экземпляра |
 
 ### Операции над VM по порту
@@ -165,16 +214,26 @@
 
 ```json
 {
-  "title": "Название",
-  "vms": [ ...ConfigVM... ],
-  "availableVMs": ["vm1"],
-  "networks": [ ...ConfigNetwork... ],
-  "snapshot": { "quota": 3, "deleteOwned": true, "useAny": false, "deleteAny": false }
+  "title": "lesson-api-demo",
+  "vms": [{
+    "clone_from": "debian-template",
+    "name": "client",
+    "clean_networks": true,
+    "networks": [{"name": "vmbr10", "number": 0, "type": "virtio"}]
+  }],
+  "availableVMs": ["client"],
+  "networks": [{"type": "existing", "name": "vmbr10"}],
+  "snapshot": {"quota": 1, "deleteOwned": true, "useAny": false, "deleteAny": false}
 }
 ```
 
 Политика снапшотов: `quota` — лимит пользовательских снапшотов на VM, `deleteOwned` — удаление своих,
 `useAny` — использование всех снапшотов (включая созданные администратором), `deleteAny` — удаление любых.
+
+Полная [справка формата](deployment-format.md) описывает defaults, сети и
+cloud-init. Пример предполагает зарегистрированный образ и существующий
+изолированный bridge; он не создаёт DHCP. Нулевой snapshot quota запрещает
+пользовательское создание, а `useAny` отдельно определяет доступ к другим снапшотам.
 
 ## jobservice-api
 
@@ -186,34 +245,36 @@
 | POST | `/api/jobservice/message` | Отправка задачи (`JobserviceTask`). Требует роль `jobservice-send` |
 | GET | `/api/jobservice/images/held` | Список образов, занятых развертываниями. Требует `image-view`/`image-admin` |
 | GET | `/api/jobservice/image/{name}/usage` | Использование образа (по каким развертываниям). Требует `image-view`/`image-admin` |
-| GET | `/api/jobservice/deployment/{id}/lock/{type}` | Проверка блокировки развертывания (`any`/`generic`/`snapshot`/`power`) |
-| DELETE | `/api/jobservice/task/{id}` | Досрочно закрыть задачу |
-| GET | `/api/jobservice/task/{id}/{status}` | Проверить, достигла ли задача статуса |
-| POST | `/api/jobservice/task/{id}/{status}` | Установить статус задачи |
-| GET | `/api/jobservice/task/{id}` | Информация о задаче (`JobserviceTaskData`) |
-| GET | `/api/jobservice/task?page=` | Список задач (страница) |
-| DELETE | `/api/jobservice/task/group/{groupId}` | Удалить группу задач |
+| GET | `/api/jobservice/deployment/{id}/lock/{type}` | Проверка блокировки развертывания; см. ограничение типов ниже |
+| DELETE | `/api/jobservice/task/{id}` | Удалить запись задачи / запросить остановку worker; автор, владелец шаблона или `jobservice-task-admin` |
+| GET | `/api/jobservice/task/{id}/{status}` | Проверить статус и обновить heartbeat; требует `jobservice-send`; отсутствующая запись возвращает `true` |
+| POST | `/api/jobservice/task/{id}/{status}` | Установить статус задачи; требует `jobservice-send` |
+| GET | `/api/jobservice/task/{id}` | Информация о задаче (`JobserviceTaskData`), с проверкой доступа |
+| GET | `/api/jobservice/task?page=` | Список доступных задач (по 100); `jobservice-task-admin` видит все |
+| DELETE | `/api/jobservice/task/group/{groupId}` | Удалить группу задач по action group ID, не группу Keycloak |
 
 ### JobserviceTask (JSON)
 
+Это пример сообщения питания, которое платформенный backend отправляет
+worker, а не рекомендуемый способ пользователя управлять чужими VM.
+ID/UUID условные и должны соответствовать данным среды.
+
 ```json
 {
-  "key": "конфликтный_ключ (опц.)",
+  "key": "power-demo-instance",
   "meta": {
-    "deployment": "id экземпляра",
+    "deployment": "demo-instance-id",
     "template": 5,
-    "group": "группа (опц.)",
-    "user": "целевой пользователь (опц.)",
-    "author": "автор (опц.)"
+    "group": null,
+    "user": "demo-user-uuid",
+    "author": "demo-teacher-uuid"
   },
-  "data": {
-    "type": "deployInstance | destroyInstance | snapshotInstance | rollbackInstance | powerInstance | allocateNode | updateImages",
-    ...поля в зависимости от типа...
-  }
+  "data": {"type": "powerInstance", "power": true, "mask": "client"}
 }
 ```
 
 Типы задач:
+
 - `deployInstance` — развернуть стенд
 - `destroyInstance` — уничтожить стенд
 - `snapshotInstance` — создать снапшот (`snapshot`, `delete`, `mask`, `comment`)
@@ -222,7 +283,20 @@
 - `allocateNode` — выбор ноды
 - `updateImages` — пересчёт использования образов
 
-Задача с конфликтным ключом не будет принята, пока существует другая задача с тем же ключом (ошибка `429`).
+`key` и `meta` необязательны, `data.type` выбирает конкретный тип.
+Если `meta` задан, `deployment` и `template` обязательны; `group`, `user`,
+`author` должны быть представлены строками или `null`. Ответ при приёме:
+`{"key":"созданный-id-задачи"}`. Задача с конфликтным ключом не будет
+принята, пока существует другая с тем же ключом (HTTP `429`, `taskConflict`).
+
+Отмена не откатывает VM/сети PVE. Статусы/metadata исчезают после завершения,
+отмены или housekeeping; API не является долговременным журналом работ.
+Подробнее — [задачи](../usage-guide/tasks.md).
+
+Парсер `JobserviceLockType` в текущей версии преобразует `generic`, `snapshot`
+и `power` в `AnyLock`; эти URL не дают независимые проверки типов.
+Используйте их как общий сигнал и сверяйте состояние задач/PVE;
+[ограничение](../known-issues.md#lock-type-query) требует исправления кода.
 
 ## kroki-proxy
 
@@ -249,8 +323,11 @@
 | `/deployment/create` | Создание шаблона развертывания |
 | `/deployment/my?page=` | Список шаблонов |
 | `/deployment/{id}/edit` | Редактирование шаблона |
+| `/deployment/{id}/copy` | GET создаёт копию описания шаблона, не дисков VM |
+| `/deployment/{id}/delete` | GET удаляет шаблон при отсутствии экземпляров |
+| `/instance/{id}/power?power=1` | GET включает питание стенда (`power=0` выключает) |
 | `/deployment/{id}/instances` | Экземпляры шаблона |
-| `/image/my?page=`, `/image/create`, `/image/{id}/delete` | Управление образами |
+| `/image/my?page=`, `/image/create`, `/image/{id}/delete` | Список / POST multipart регистрации / GET удаления записи образа |
 | `/tasks?page=`, `/tasks/{id}/cancel`, `/tasks/group/{id}/cancel` | Просмотр и отмена задач |
 
 ## websockify-go
@@ -276,6 +353,6 @@ WebSocket-соединения на пути вида `/api/vm/{vmid}/vnc?token=
 
 | Метод | Путь | Описание |
 |---|---|---|
-| POST | `/args/vnc/{vmid}` | Установка VNC-дисплея для VM. Тело: `{"display": <число>, "network": "<сеть>"}`. Требует Bearer-токен агента (`PROXMOX_AGENT_ACCESS_TOKEN`) |
+| POST | `/args/vnc/{vmid}` | Установка VNC-дисплея для VM. Пример тела: `{"display": 15, "network": "127.0.0.1"}`. Требует Bearer-токен агента (`PROXMOX_AGENT_ACCESS_TOKEN`) |
 
 **В текущей версии не используется и не поставляется в составе установщика системы.**

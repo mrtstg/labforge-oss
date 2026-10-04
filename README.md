@@ -13,7 +13,7 @@
 
 ```bash
 cd labforge-docs
-poetry install --no-root # потребуется пакетный менеджер Poetry
+poetry install --no-root # нужны Python 3.13+ и Poetry
 poetry run mkdocs serve
 ```
 
@@ -22,6 +22,12 @@ poetry run mkdocs serve
 [GitHub bundle](https://github.com/mrtstg/labforge-oss/releases): начните с
 [требований](labforge-docs/docs/install-guide/requirements.md) и
 [инструкции установщика](labforge-docs/docs/install-guide/installer.md).
+
+Маршруты для [студента](labforge-docs/docs/user-guide/index.md),
+[преподавателя](labforge-docs/docs/usage-guide/index.md) и
+[администратора](labforge-docs/docs/admin-guide/index.md) разделены.
+[Сопровождение документации](labforge-docs/docs/dev-guide/documentation.md)
+описывает сборку и проверку соответствия релизу.
 
 ## Запуск проекта
 

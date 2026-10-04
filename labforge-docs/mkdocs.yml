@@ -81,10 +81,12 @@ nav:
     - Общее описание системы: dev-guide/index.md
     - Конфигурация сервисов: dev-guide/configuration.md
     - HTTP API: dev-guide/api.md
+    - Формат шаблона: dev-guide/deployment-format.md
     - Общие библиотеки: dev-guide/libraries.md
     - "VNC: сборка и проверка релиза": dev-guide/vnc.md
     - "jobservice: конвейер развертывания": dev-guide/jobservice.md
     - CLI proxmox-compose: proxmox-compose/index.md
+    - Сопровождение документации: dev-guide/documentation.md
   - Известные ограничения: known-issues.md
 
 markdown_extensions:

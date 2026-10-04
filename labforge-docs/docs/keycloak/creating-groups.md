@@ -6,29 +6,29 @@
 
 После успешного входа, выберите опцию "Groups":
 
-![Управление группой: keycloak-groups](./images/keycloak-groups.png)
+![Список групп в realm](./images/keycloak-groups.png)
 
 Для создания группы нажмите кнопку "Create group"
 
-![Управление группой: keycloak-groups2](./images/keycloak-groups2.png)
+![Форма создания группы Keycloak](./images/keycloak-groups2.png)
 
 Введите имя группы и нажмите "Create". 
 
-![Управление группой: keycloak-groups3](./images/keycloak-groups3.png)
+![Карточка группы Keycloak](./images/keycloak-groups3.png)
 
 Далее из удобной вкладки выберите новосозданную группу и нажмите на нее. В примере, выбирается группа из левой вкладки.
 
-![Управление группой: keycloak-groups4](./images/keycloak-groups4.png)
+![Вкладка Members группы](./images/keycloak-groups4.png)
 
 Выберите вкладку "Members" (участники) и нажмите на кнопку "Add member". Откроется окно выбора пользователей, выберите нужных
 пользователей и нажмите "Add"
 
-![Управление группой: keycloak-groups5](./images/keycloak-groups5.png)
+![Выбор пользователей для группы](./images/keycloak-groups5.png)
 
 Для того, чтобы исключить пользователя из группы можно либо выбрать троеточие напротив пользователя и выбрать "Leave", либо выбрать
 нескольких пользователей и через троеточие напротив кнопки "Add member" также выбрать "Leave"
 
-![Управление группой: keycloak-groups6](./images/keycloak-groups6.png)
+![Список участников группы](./images/keycloak-groups6.png)
 
 ## Проверка группы
 

@@ -47,7 +47,7 @@ cd labforge-oss
 `<tag-or-commit>` выбранным тегом или SHA:
 
 ```bash
-git checkout --detach <tag-or-commit>
+git checkout --detach '<tag-or-commit>'
 ```
 
 В обоих случаях запишите SHA используемой версии:
