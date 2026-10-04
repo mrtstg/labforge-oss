@@ -70,7 +70,12 @@ nav:
       - Локальные пользователи: keycloak/local-users.md
       - Роли: keycloak/users-role.md
       - Группы: keycloak/creating-groups.md
-    - Мониторинг: usage-guide/monitoring.md
+    - Эксплуатация:
+      - Ежедневные проверки: admin-guide/operations.md
+      - Backup и восстановление: admin-guide/backup-restore.md
+      - Обновление и откат: admin-guide/upgrades.md
+      - LDAP и аккаунты организации: admin-guide/identity.md
+      - Мониторинг: usage-guide/monitoring.md
     - Обращение за помощью: admin-guide/support.md
   - Техническая справка:
     - Общее описание системы: dev-guide/index.md
