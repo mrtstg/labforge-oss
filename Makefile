@@ -10,17 +10,19 @@ ENV_SAMPLES := $(shell find ./ -name "*-sample.env" ! -name "docker-sample.env" 
 CA_CERTIFICATES=labforge.crt labforge.key keycloak.crt keycloak.key
 PROD_CONFIGS=./deployment/nginx/conf.prod/keycloak.conf ./deployment/nginx/conf.prod/labforge.conf ./deployment/nginx/conf.prod/stats.conf
 
-.PHONY: build-images save-service-images save-images bundle
+.PHONY: build-ca build-images save-service-images save-images bundle
 
 all:
 	echo ""
 
 build-ca: docker.env install/ca.sh
-	mkdir -p deployment/nginx/ssl-prod
-	bash install/ca.sh
-	@for n in $(CA_CERTIFICATES); do \
-		(cp ca/$$n deployment/nginx/ssl-prod/); \
-	done
+	@set -eu; umask 077; \
+	mkdir -p deployment/nginx/ssl-prod; \
+	bash install/ca.sh; \
+	for n in $(CA_CERTIFICATES); do \
+		cp "ca/$$n" deployment/nginx/ssl-prod/; \
+	done; \
+	chmod 600 deployment/nginx/ssl-prod/*.key
 
 copy-nginx-prod: $(PROD_CONFIGS)
 	@for n in $(CA_CERTIFICATES); do \
