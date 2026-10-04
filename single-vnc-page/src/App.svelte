@@ -1,23 +1,13 @@
 <script lang="ts">
   import NoVnc from "./lib/NoVNC.svelte";
+  import { getConsoleLocation } from "./lib/console-location.js";
 
-  let vmPort: string | null = null
-  const parsedURL = new URL(document.URL)
-  const vmPortMatch = parsedURL.pathname.match("\/vnc\/([^\/]*)")
-  const isFull = window.location.href.endsWith("/full")
-
-  if (vmPortMatch != null && vmPortMatch.length > 1) {
-    vmPort = vmPortMatch[1]
-  }
-
-  const host = window.location.hostname;
-  const proto = window.location.protocol == "https:" ? "wss" : "ws";
-  const url = proto + "://" + host + "/api/vm/" + vmPort + "/vnc";
+  const connection = getConsoleLocation(document.URL);
 </script>
 
-{#if vmPort != null}
+{#if connection != null}
   <NoVnc
-    url={url}
-    showConnectionState={!isFull}
+    url={connection.url}
+    showConnectionState={!connection.isFull}
   />
 {/if}
