@@ -46,6 +46,7 @@ nav:
     - Назначенные стенды: user-guide/stands.md
     - Консоль VM: user-guide/console.md
     - Снапшоты: user-guide/snapshots.md
+    - Если что-то не работает: user-guide/troubleshooting.md
   - Преподавателям:
     - Подготовка занятия: usage-guide/index.md
     - Первое занятие: usage-guide/first-lesson.md
@@ -53,6 +54,7 @@ nav:
     - Образы VM: usage-guide/image-management.md
     - Шаблоны развертывания: usage-guide/deployment-templates.md
     - Маски действий: usage-guide/action-mask.md
+    - Задачи и отмена: usage-guide/tasks.md
     - Ошибки развертывания: usage-guide/deployment-errors.md
   - Администраторам:
     - Начало работы: admin-guide/index.md
@@ -69,6 +71,7 @@ nav:
       - Роли: keycloak/users-role.md
       - Группы: keycloak/creating-groups.md
     - Мониторинг: usage-guide/monitoring.md
+    - Обращение за помощью: admin-guide/support.md
   - Техническая справка:
     - Общее описание системы: dev-guide/index.md
     - Конфигурация сервисов: dev-guide/configuration.md
