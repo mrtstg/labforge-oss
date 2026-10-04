@@ -1,34 +1,103 @@
 # Установка из репозитория
 
-**Для данного метода установки также требуется Docker BuildX Plugin!**
+Инструкция описывает **новую установку** на одном сервере Linux x86-64
+с двумя DNS-именами, HTTPS и текущим Compose-файлом репозитория.
+Она не является инструкцией обновления или восстановления существующей БД.
+Перед началом прочитайте [требования](requirements.md) и
+[матрицу сетевых доступов](network-access.md).
 
-Сборка `frontend-server` также требует Node.js и Yarn Classic 1.22.22 на хосте.
-Она автоматически устанавливает зависимости `single-vnc-page` по lockfile,
-проверяет код и собирает консоль перед созданием образа. Подробности и проверка
-артефактов описаны в [руководстве по сборке VNC](../dev-guide/vnc.md).
+## Подготовка исходников { #prepare-checkout }
 
-Данная установка подразумевает самостоятельную сборку и загрузку образов Docker. 
-**Для успешного завершения установки требуется доступ к репозиториям Docker, quay.io, Github, Hackage и PyPi!**
-
-Скопируйте репозиторий проекта при помощи команды
+Проверьте инструменты на хосте:
 
 ```bash
-git clone https://<адрес до репозитория>
+git --version
+bash --version
+make --version
+jq --version
+openssl version
+docker version
+docker compose version
+docker buildx version
+node --version
+yarn --version
 ```
 
-Перейдите в новую директорию и создайте копию файла `docker-sample.env`:
+Ожидается доступ к Docker, Compose 2.34+ и Yarn Classic **1.22.22**.
+Node.js/Yarn нужны на хосте для консоли; Haskell, Go и документация
+собираются внутри Docker. Остановитесь, если инструмент отсутствует,
+нет доступа к Docker или недостаточно места под сборочные слои.
+
+Склонируйте репозиторий и перейдите в его директорию:
 
 ```bash
+git clone https://github.com/mrtstg/labforge-oss.git
+cd labforge-oss
+```
+
+Выбор конкретного тега или commit **не обязателен**: можно продолжить
+с версией в клонированной ветке. Если нужна воспроизводимая установка
+определённой версии, дополнительно выполните команду, заменив
+`<tag-or-commit>` выбранным тегом или SHA:
+
+```bash
+git checkout --detach <tag-or-commit>
+```
+
+В обоих случаях запишите SHA используемой версии:
+
+```bash
+git rev-parse HEAD
+```
+
+Сохраните SHA установки. Команды далее выполняются из этой директории;
+при переключении версии заново проверяйте её примеры и конфигурации.
+
+## Общая конфигурация { #prepare-configuration }
+
+До первого запуска PostgreSQL подготовьте `docker.env`:
+
+```bash
+umask 077
 cp docker-sample.env docker.env
+chmod 600 docker.env
 ```
 
-В файле `docker.env` установите следующие параметры:
+Измените значения в редакторе, не оставляя пароли из примера.
+Для паролей можно использовать `openssl rand -hex 24`: hex-строки совместимы
+с текущими shell-скриптами и dotenv. Файл читается и Compose, и Bash через
+`source`; не используйте пробелы вокруг `=`, shell-команды или неэкранированные
+специальные символы. Сохраните внутренние адреса сервисов и имена БД из образца.
 
-- `KC_HOSTNAME` - укажите будущую ссылку на Keycloak (например, `https://auth.mrtstg.local`)
-- `FRONTEND_HOSTNAME` - укажите будущую ссылку на UI системы (например, `https://labforge.mrtstg.local`)
-- `KC_BOOTSTRAP_ADMIN_USERNAME` и `KC_BOOTSTRAP_ADMIN_PASSWORD` - логин и пароль аккаунта администратора Keycloak
-, который создается при запуске. После, может быть удален.
-- `GRAFANA_ADMIN_PASSWORD` - пароль локального аккаунта Grafana `admin`
+| Параметр | Что установить |
+|----------|----------------|
+| `KC_HOSTNAME` | `https://auth.example.org`, без завершающего `/` |
+| `FRONTEND_HOSTNAME` | `https://labforge.example.org`, без завершающего `/` |
+| `FRONTEND_DOMAIN` | `labforge.example.org`, без протокола и пути |
+| `KEYCLOAK_REALM` | Realm приложения; по умолчанию `ln2` |
+| `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD` | Отдельный администратор Keycloak в realm `master`; новый пароль |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD` | Учётные данные PostgreSQL, выбранные **до инициализации** `pgdata` |
+| `KC_DB_USERNAME`, `KC_DB_PASSWORD` | Те же значения, что `POSTGRES_USER`, `POSTGRES_PASSWORD` |
+| `RABBITMQ_DEFAULT_USER`, `RABBITMQ_DEFAULT_PASS` | Пользователь и пароль, создаваемые RabbitMQ при первом запуске |
+| `RABBITMQ_USER`, `RABBITMQ_PASS` | Те же значения, что соответствующие `RABBITMQ_DEFAULT_*`, для клиентов брокера |
+| `GRAFANA_ADMIN_PASSWORD` | Новый пароль локального пользователя Grafana `admin` |
+
+Два DNS-имени должны указывать на сервер Labforge и работать из браузеров
+и контейнеров. Доступ к `auth.example.org:443` понадобится сервисам после
+запуска nginx. Браузерный клиент Keycloak `ln2` в скриптах фиксирован;
+это отдельный client ID, даже если `KEYCLOAK_REALM` имеет другое имя.
+
+!!! warning "Существующие данные"
+
+    Переменные создания пользователей PostgreSQL и RabbitMQ действуют при
+    первой инициализации. Изменение `docker.env` не меняет пароль в существующей
+    БД или брокере. Если `pgdata` уже содержит данные, остановитесь и используйте
+    отдельную процедуру миграции/смены паролей. Не удаляйте данные для продолжения
+    этой инструкции.
+
+`docker.env`, `.clients.json` и сгенерированные `*.env` содержат секреты.
+Не добавляйте их в Git, отчёты или публичные архивы. Bootstrap-пользователь
+Keycloak, администратор Labforge и токены Proxmox — разные учётные записи.
 
 После замены параметров, потребуется изменить конфигурации под домены и
 развернуть стартовый набор сервисов, в который входит база данных и Keycloak
@@ -58,6 +127,22 @@ make fill-envs
 - `deployment.env`
 - `frontend.env`
 - `kroki.env`
+- `jobservice.env`
+- `jobservice-api.env`
+- `websockify.env`
+
+Ограничьте доступ к файлам:
+
+```bash
+chmod 600 .clients.json auth.env cluster.env deployment.env frontend.env kroki.env jobservice.env jobservice-api.env websockify.env
+```
+
+При повторном `make fill-envs` обычные уже записанные значения сохраняются,
+а `KEYCLOAK_CLIENT_SECRET`, `AUTH_KEYCLOAK_SECRET`, `AUTH_CALLBACK_URL` и
+`KEYCLOAK_URL` заменяются, если соответствующие параметры есть в образце
+и скрипт получил непустое значение. Поэтому повторная генерация не сбрасывает
+SDN-зону или настройки gateway, но меняет секреты/URL авторизации. Проверяйте
+результат: код завершения всей Make-цели не гарантирует успех каждого скрипта.
 
 Далее, запустите сборку образов: 
 
