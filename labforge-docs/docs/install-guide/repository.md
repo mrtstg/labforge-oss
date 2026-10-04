@@ -150,18 +150,11 @@ SDN-зону или настройки gateway, но меняет секреты
 make build-lib-image && make build-images && make build-websockify
 ```
 
-После, потребуется поместить сертификаты на указанные Вами ранее имена в директорию `deployment/nginx/ssl-prod`:
-
-1. `labforge.crt`, `labforge.key` - сертификаты на CN домена интерфейса платформы (например, `labforge.mrtstg.local`)
-2. `keycloak.crt`, `keycloak.key` - сертификаты на CN домена системы авторизации Keycloak (например, `auth.mrtstg.local`)
-
-
-При отсутствии собственного CA, возможно сгенерировать самоподписанный CA при помощи системного openssl и выпустить
-сертификаты для nginx:
-
-```bash
-make build-ca
-```
+Подготовьте сертификаты с SAN и настройте доверие по
+[общей инструкции TLS](certificates.md). Сертификаты должны находиться в
+`deployment/nginx/ssl-prod` до сборки nginx. При внутреннем CA создайте
+производные образы сервисов после основной сборки и используйте Compose
+[override](certificates.md#compose-override) при полном запуске.
 
 Далее, потребуется собрать образ nginx:
 
@@ -169,7 +162,7 @@ make build-ca
 make build-nginx-prod
 ```
 
-И запустить все сервисы:
+При публично доверенных сертификатах запустите все сервисы:
 
 ```bash
 make deploy-prod
