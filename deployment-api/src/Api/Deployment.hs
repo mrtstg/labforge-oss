@@ -127,7 +127,7 @@ getTemplateNameList :: [Text] -> BearerWrapper -> AppT [ConfigTemplate]
 getTemplateNameList names (BearerWrapper token) = do
   _ <- requireManyRealmRoles token [[templateAdminRole], [templateReadRole]]
   templates <- runDB $ selectList [MachineTemplateDataName <-. names] []
-  return $ map (\(Entity k (MachineTemplateData { .. })) -> ConfigTemplate {configTemplateID=(fromIntegral . fromSqlKey) k, configTemplateName=T.unpack machineTemplateDataName}) templates
+  return $ map (\(Entity k (MachineTemplateData { .. })) -> ConfigTemplate {configTemplateID=(fromIntegral . fromSqlKey) k, configTemplateName=T.unpack machineTemplateDataName, configTemplateEnvPath=T.unpack machineTemplateDataEnvPath, configTemplateDefaultEnv=machineTemplateDataEnv}) templates
 
 getPagedTemplates :: Maybe Int -> BearerWrapper -> AppT (PagedResponse [ConfigTemplate])
 getPagedTemplates pageN (BearerWrapper token) = do
@@ -138,7 +138,7 @@ getPagedTemplates pageN (BearerWrapper token) = do
   pure $ PagedResponse
     { responseTotal=totalTemplates
     , responsePageSize=pageSize
-    , responseObjects=map (\e -> ConfigTemplate {configTemplateName=(T.unpack . machineTemplateDataName . entityVal) e, configTemplateID=(fromIntegral . fromSqlKey . entityKey) e}) tmpls
+    , responseObjects=map (\(Entity k (MachineTemplateData { .. })) -> ConfigTemplate {configTemplateID=(fromIntegral . fromSqlKey) k, configTemplateName=T.unpack machineTemplateDataName, configTemplateEnvPath=T.unpack machineTemplateDataEnvPath, configTemplateDefaultEnv=machineTemplateDataEnv}) tmpls
     }
 
 deleteTemplate :: Int -> BearerWrapper -> AppT ()
@@ -147,7 +147,7 @@ deleteTemplate templateID (BearerWrapper token) = do
   template' <- runDB $ get (MachineTemplateDataKey . fromIntegral $ templateID)
   case template' of
     Nothing -> sendJSONError err404 (JSONError "notFound" "Template not found" Null)
-    (Just (MachineTemplateData templateName)) -> do
+    (Just (MachineTemplateData {machineTemplateDataName=templateName})) -> do
       jobEnv <- asks $ getEnvFor JobserviceAPI
       images <- withTokenVariable'' $ \t -> defaultRetryClientC jobEnv (getHeldImages (BearerWrapper t))
       if T.unpack templateName `elem` images then do
@@ -161,7 +161,7 @@ createTemplate (ConfigTemplate { .. }) (BearerWrapper token) = do
   _ <- requireRealmRoles token [templateAdminRole]
   paramsTaken <- runDB $ exists ([MachineTemplateDataId ==. (toSqlKey . fromIntegral) configTemplateID] ||. [MachineTemplateDataName ==. T.pack configTemplateName])
   if paramsTaken then sendJSONError err400 (JSONError "badRequest" "Template name or ID is taken" Null) else do
-    _ <- runDB $ insertKey ((MachineTemplateDataKey . fromIntegral) configTemplateID) (MachineTemplateData (T.pack configTemplateName))
+    _ <- runDB $ insertKey ((MachineTemplateDataKey . fromIntegral) configTemplateID) (MachineTemplateData (T.pack configTemplateName) (T.pack configTemplateEnvPath) configTemplateDefaultEnv)
     pure ()
 
 deployTemplatesAdmin = "deployment-admin"

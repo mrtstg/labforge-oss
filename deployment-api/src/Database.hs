@@ -51,6 +51,8 @@ import           Proxmox.Deploy.Types
 share [ mkPersist sqlSettings, mkMigrate "migrateAll"] [persistLowerCase|
 MachineTemplateData
   name Text
+  envPath Text default=''
+  env (M.Map String String) default='{}'
   NameUnique
   deriving Show Eq
 DeploymentTemplateData
