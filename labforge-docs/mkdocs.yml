@@ -37,36 +37,41 @@ theme:
         name: Switch to light mode
 
 nav:
-  - Введение: ./index.md
-  - Руководство разработки:
+  - Начало:
+    - Обзор и маршруты: index.md
+    - Термины и объекты: glossary.md
+  - Студентам:
+    - Вход и работа со стендами: user-guide/index.md
+  - Преподавателям:
+    - Подготовка занятия: usage-guide/index.md
+    - Образы VM: usage-guide/image-management.md
+    - Шаблоны развертывания: usage-guide/deployment-templates.md
+    - Маски действий: usage-guide/action-mask.md
+    - Ошибки развертывания: usage-guide/deployment-errors.md
+  - Администраторам:
+    - Начало работы: admin-guide/index.md
+    - Установка:
+      - Требования к окружению: install-guide/requirements.md
+      - Установка из готового bundle: install-guide/installer.md
+      - Установка из репозитория: install-guide/repository.md
+      - Сертификаты и доверие TLS: install-guide/certificates.md
+      - Пост-установочные шаги: install-guide/postinstall.md
+      - Сетевые доступы: install-guide/network-access.md
+    - Пользователи и доступ:
+      - Вход в Keycloak: keycloak/entering-realm.md
+      - Локальные пользователи: keycloak/local-users.md
+      - Роли: keycloak/users-role.md
+      - Группы: keycloak/creating-groups.md
+    - Мониторинг: usage-guide/monitoring.md
+  - Техническая справка:
     - Общее описание системы: dev-guide/index.md
     - Конфигурация сервисов: dev-guide/configuration.md
-    - Справочник по API: dev-guide/api.md
+    - HTTP API: dev-guide/api.md
     - Общие библиотеки: dev-guide/libraries.md
     - "VNC: сборка и проверка релиза": dev-guide/vnc.md
     - "jobservice: конвейер развертывания": dev-guide/jobservice.md
-  - Руководство пользователя: 
-    - Вход и работа со стендами: user-guide/index.md
-    - Добавление образов VM: usage-guide/image-management.md
-    - Создание шаблонов развертывания: usage-guide/deployment-templates.md
-    - Система мониторинга: usage-guide/monitoring.md
-    - Решение проблем при ошибках развертывания: usage-guide/deployment-errors.md
-    - Маски действия: usage-guide/action-mask.md
-  - Руководство установки:
-    - Требования к окружению: install-guide/requirements.md
-    - Установка из готового bundle: install-guide/installer.md
-    - Установка из репозитория: install-guide/repository.md
-    - Сертификаты и доверие TLS: install-guide/certificates.md
-    - Пост-установочные шаги: install-guide/postinstall.md
-    - Сетевые и пользовательские доступы: install-guide/network-access.md
-  - Работа с Keycloak:
-    - Вход в Realm: keycloak/entering-realm.md
-    - Создание локальных пользователей: keycloak/local-users.md
-    - Присвоение ролей пользователям: keycloak/users-role.md
-    - Создание групп пользователей: keycloak/creating-groups.md
-  - proxmox-compose:
-    - Основы использования: proxmox-compose/index.md
-  - Known issues: known-issues.md
+    - CLI proxmox-compose: proxmox-compose/index.md
+  - Известные ограничения: known-issues.md
 
 markdown_extensions:
   - attr_list
