@@ -41,9 +41,15 @@ nav:
     - Обзор и маршруты: index.md
     - Термины и объекты: glossary.md
   - Студентам:
-    - Вход и работа со стендами: user-guide/index.md
+    - Быстрый старт: user-guide/index.md
+    - Вход и выход: user-guide/login.md
+    - Назначенные стенды: user-guide/stands.md
+    - Консоль VM: user-guide/console.md
+    - Снапшоты: user-guide/snapshots.md
   - Преподавателям:
     - Подготовка занятия: usage-guide/index.md
+    - Первое занятие: usage-guide/first-lesson.md
+    - Управление группой: usage-guide/group-operations.md
     - Образы VM: usage-guide/image-management.md
     - Шаблоны развертывания: usage-guide/deployment-templates.md
     - Маски действий: usage-guide/action-mask.md
