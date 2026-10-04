@@ -75,6 +75,7 @@ import           Roles
 import           Servant
 import           Servant.Client
 import           Servant.HTML.Blaze
+import           Servant.Multipart
 import           Service.Environment
 import           Templates.Base
 import           Templates.Components
@@ -102,7 +103,7 @@ type PagesAPI = AuthHeader' :> QueryParam "page" Int :> Get '[HTML] Html
   :<|> "deployment" :> Capture "deploymentId" Int :> "edit" :> AuthHeader' :> Get '[HTML] Html
   :<|> "image" :> Capture "imageId" Int :> "delete" :> AuthHeader' :> Get '[HTML] Html
   :<|> "image" :> "my" :> QueryParam "page" Int :> AuthHeader' :> Get '[HTML] Html
-  :<|> "image" :> "create" :> QueryParam "name" Text :> QueryParam "id" Int :> AuthHeader' :> Get '[HTML] Html
+  :<|> "image" :> "create" :> MultipartForm Mem ConfigTemplate :> AuthHeader' :> Post '[HTML] Html
   :<|> "deployment" :> Capture "deploymentId" Int :> "instances" :> QueryParam "page" Int :> QueryParam "refresh" Int :> QueryParam "group" Text :> AuthHeader' :> Get '[HTML] Html
   :<|> "deployment" :> Capture "deploymentId" Int :> "copy" :> AuthHeader' :> Get '[HTML] Html
   :<|> "instance" :> Capture "instanceID" Text :> "power" :> AuthHeader' :> QueryParam "power" Int :> Get '[HTML] Html
@@ -390,7 +391,7 @@ imagesPage pageN t = do
   (\v -> baseTemplate token Nothing (Just "Образы") v Nothing) [shamlet|
 <div .container>
   $if canManage
-    <form .box.block action=/image/create method=GET>
+    <form .box.block action=/image/create method=POST>
       <div .field>
         <label .label> Название шаблона
         <div .control>
@@ -439,23 +440,22 @@ imagesPage pageN t = do
             <a .pagination-link href=/image/my?page=#{preEscapedToHtml $ page + 1}> #{page + 1}
 |]
 
-createImagePage :: Maybe Text -> Maybe Int -> Maybe BearerWrapper -> AppT Html
-createImagePage (Just name) (Just id') t = do
+createImagePage :: ConfigTemplate -> Maybe BearerWrapper -> AppT Html
+createImagePage template t = do
   token <- requireToken' t
   let canManage = canCreateImages token
   if not canManage then sendJSONError err403 (JSONError "" "" Null) else do
     let ~(Just userToken) = t
     env <- asks $ getEnvFor DeploymentService
-    createRes <- (defaultRetryClientC env (C.createTemplate (ConfigTemplate {configTemplateID=id', configTemplateName=T.unpack name}) userToken)) <&> tryDecodeError
+    createRes <- (defaultRetryClientC env (C.createTemplate template userToken)) <&> tryDecodeError
     case createRes of
-      (DecodedResult _)    -> tempRedirectTo "/image/my"
+      (DecodedResult _)    -> redirectSeeOther "/image/my"
       (OtherError _)       -> sendJSONError err500 (JSONError "" "" Null)
       (DecodedError 400 _) -> do
         addMessageToSession token "Не удалось создать образ. Проверьте корректность и уникальность данных."
-        tempRedirectTo "/image/my"
+        redirectSeeOther "/image/my"
       (UndecodedError status _) -> throwError (ServerError {errBody="", errHTTPCode=status, errHeaders=[], errReasonPhrase=""})
       (DecodedError status _) -> throwError (ServerError {errBody="", errHTTPCode=status, errHeaders=[], errReasonPhrase=""})
-createImagePage _ _ _ = tempRedirectTo "/image/my"
 
 deleteImagePage :: Int -> Maybe BearerWrapper -> AppT Html
 deleteImagePage id' t = do

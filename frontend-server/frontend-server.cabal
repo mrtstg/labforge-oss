@@ -1,6 +1,6 @@
 cabal-version: 2.2
 
--- This file has been generated from package.yaml by hpack version 0.38.1.
+-- This file has been generated from package.yaml by hpack version 0.39.6.
 --
 -- see: https://github.com/sol/hpack
 
@@ -70,6 +70,7 @@ library
     , resource-pool ==0.4.0.0
     , servant-blaze ==0.9.1
     , servant-client ==0.19
+    , servant-multipart
     , servant-server ==0.19.2
     , servant-static-th ==1.0.0.0
     , shakespeare ==2.1.0.1
@@ -117,6 +118,7 @@ executable frontend-server
     , resource-pool ==0.4.0.0
     , servant-blaze ==0.9.1
     , servant-client ==0.19
+    , servant-multipart
     , servant-server ==0.19.2
     , servant-static-th ==1.0.0.0
     , shakespeare ==2.1.0.1

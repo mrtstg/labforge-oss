@@ -12,8 +12,9 @@ GNU General Public License for more details.
 
 You should have received a copy of the GNU General Public License
 along with this program; if not, see <http://www.gnu.org/licenses>. -}
-{-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE RecordWildCards   #-}
+{-# LANGUAGE MultiParamTypeClasses #-}
+{-# LANGUAGE OverloadedStrings     #-}
+{-# LANGUAGE RecordWildCards       #-}
 module Proxmox.Deploy.Models.Config.Template (ConfigTemplate(..), envFileParser) where
 
 import           Data.Aeson
@@ -22,6 +23,8 @@ import qualified Data.Map          as M
 import           Data.Maybe
 import qualified Data.Text         as T
 import           Parsers
+import           Servant.Multipart
+import           Text.Read         (readMaybe)
 
 data ConfigTemplate = ConfigTemplate
   { configTemplateName       :: !String
@@ -29,6 +32,20 @@ data ConfigTemplate = ConfigTemplate
   , configTemplateEnvPath    :: !String
   , configTemplateDefaultEnv :: !(M.Map String String)
   } deriving (Show, Eq, Ord)
+
+instance FromMultipart Mem ConfigTemplate where
+  fromMultipart form = ConfigTemplate
+    <$> fmap T.unpack (lookupInput "name" form)
+    <*> f (lookupInput "id" form)
+    <*> defWrapper (T.unpack <$> lookupInput "envPath" form) ""
+    <*> fmap envStringParser (defWrapper (lookupInput "env" form) "") where
+      defWrapper (Left _) v  = Right v
+      defWrapper (Right v) _ = Right v
+      f :: Either String T.Text -> Either String Int
+      f (Left e) = Left e
+      f (Right n) = case (readMaybe . T.unpack) n of
+        Nothing  -> Left "ID value is not a number"
+        (Just v) -> Right v
 
 instance FromJSON ConfigTemplate where
   parseJSON = withObject "ConfigTemplate" $ \v -> ConfigTemplate
