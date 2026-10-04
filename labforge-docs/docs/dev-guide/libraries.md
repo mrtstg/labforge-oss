@@ -9,7 +9,7 @@
 
 - **Схемы HTTP API** всех сервисов (`*/Schema.hs`): `AuthAPI`, `ClusterManagerAPI`, `DeploymentAPI`,
   `JobserviceAPI`, `RenderAPI` — используются и сервером, и клиентами.
-- **Клиенты** (`*/Client.hs`) — типизированные обёртки над Servant client.
+- **Клиенты** (`*/Client.hs`) — типизированные обёртки над клиентами Servant.
 - **Модели данных** (`*/Models.hs`) — модели данных, используемые в Servant-схемах и клиентах
 - **Общие утилиты**: `Api.hs` (тип `PagedResponse`, пагинация), `Api/Retry.hs`, `Api/Utils.hs`,
   `Api/BaseUrl.hs`, `Api/Redirect.hs`, `Models/JSONError.hs`.
@@ -23,7 +23,7 @@
 Типизированный клиент Keycloak REST API (Admin REST и OpenID-connect):
 
 - `Api/Keycloak.hs` — серверная часть/описания.
-- `Api/Keycloak/Client.hs` — клиент к Keycloak (realm, клиенты, роли, группы, пользователи, токены).
+- `Api/Keycloak/Client.hs` — клиент к Keycloak (область Keycloak, клиенты, роли, группы, пользователи, токены).
 - `Api/Keycloak/Models/` — модели: `User`, `Role`, `Group`, `Token`, `Introspect`, `Auth`.
 - `Api/Keycloak/Token.hs` — получение и валидация служебных токенов.
 
@@ -33,7 +33,7 @@
 
 Клиент Proxmox VE REST API и модели данных:
 
-- `Proxmox/Client.hs` — вызовы API: узлы, VM, сети, SDN, хранилища, снапшоты, версия.
+- `Proxmox/Client.hs` — вызовы API: узлы, ВМ, сети, SDN, хранилища, снапшоты, версия.
 - `Proxmox/Models/` — модели: `Node`, `VM`, `VMConfig`, `VMClone`, `Network`, `NetworkInterface`,
   `SDNZone`, `SDNNetwork`, `Storage`, `Snapshot`, `Task`, `Version`.
 - `Proxmox/Retry.hs` — обёртки с повторными попытками запроса над клиентом.
@@ -44,7 +44,7 @@
 Логика планирования и исполнения развертывания, общая для `jobservice` и `proxmox-compose`:
 
 - `Proxmox/Deploy/Models/Config*` — модели конфигурации развертывания: `DeployParams`, `ConfigTemplate`,
-  `ConfigNetwork` (existing/sdn/bridge), `ConfigVM` (сети, диски, cloud-init), `DeployAgentConfig`.
+  `ConfigNetwork` (`existing`/`sdn`/`bridge`), `ConfigVM` (сети, диски, cloud-init), `DeployAgentConfig`.
 - `Proxmox/Deploy/Models/Transaction.hs` - типы определения транзакции и ее состояния.
 - `Proxmox/Deploy/Transaction.hs` — планирование транзакции: `planTransactionStages`,
   `planTransactionActions`, `executeTransaction`.
@@ -61,4 +61,4 @@
   `redisRateLockWrapper` (для ограничения частоты запросов).
 - `Redis/Environment.hs` — построение соединения из переменных окружения.
 
-Используется для кеша, распределённых блокировок и ограничения частоты запросов (rate limiting) в сервисах.
+Используется для кеша, распределённых блокировок и ограничения частоты запросов  в сервисах.

@@ -1,4 +1,4 @@
-site_name: Labforge docs
+site_name: Документация Labforge
 site_url: ""
 copyright: "2026, Ilya Zamaratskikh"
 site_author: "Ilya Zamaratskikh"
@@ -29,12 +29,12 @@ theme:
       media: "(prefers-color-scheme: light)"
       toggle:
         icon: material/brightness-7
-        name: Switch to dark mode
+        name: Переключить на тёмную тему
     - scheme: slate
       media: "(prefers-color-scheme: dark)"
       toggle:
         icon: material/brightness-4
-        name: Switch to light mode
+        name: Переключить на светлую тему
 
 nav:
   - Начало:
@@ -44,14 +44,14 @@ nav:
     - Быстрый старт: user-guide/index.md
     - Вход и выход: user-guide/login.md
     - Назначенные стенды: user-guide/stands.md
-    - Консоль VM: user-guide/console.md
+    - Консоль ВМ: user-guide/console.md
     - Снапшоты: user-guide/snapshots.md
     - Если что-то не работает: user-guide/troubleshooting.md
   - Преподавателям:
     - Подготовка занятия: usage-guide/index.md
     - Первое занятие: usage-guide/first-lesson.md
     - Управление группой: usage-guide/group-operations.md
-    - Образы VM: usage-guide/image-management.md
+    - Образы ВМ: usage-guide/image-management.md
     - Шаблоны развертывания: usage-guide/deployment-templates.md
     - Маски действий: usage-guide/action-mask.md
     - Задачи и отмена: usage-guide/tasks.md
@@ -60,7 +60,7 @@ nav:
     - Начало работы: admin-guide/index.md
     - Установка:
       - Требования к окружению: install-guide/requirements.md
-      - Установка из готового bundle: install-guide/installer.md
+      - Установка из готового дистрибутива: install-guide/installer.md
       - Установка из репозитория: install-guide/repository.md
       - Сертификаты и доверие TLS: install-guide/certificates.md
       - Пост-установочные шаги: install-guide/postinstall.md
@@ -72,8 +72,6 @@ nav:
       - Группы: keycloak/creating-groups.md
     - Эксплуатация:
       - Ежедневные проверки: admin-guide/operations.md
-      - Backup и восстановление: admin-guide/backup-restore.md
-      - Обновление и откат: admin-guide/upgrades.md
       - LDAP и аккаунты организации: admin-guide/identity.md
       - Мониторинг: usage-guide/monitoring.md
     - Обращение за помощью: admin-guide/support.md
@@ -83,7 +81,7 @@ nav:
     - HTTP API: dev-guide/api.md
     - Формат шаблона: dev-guide/deployment-format.md
     - Общие библиотеки: dev-guide/libraries.md
-    - "VNC: сборка и проверка релиза": dev-guide/vnc.md
+    - "VNC: сборка и проверка выпуска": dev-guide/vnc.md
     - "jobservice: конвейер развертывания": dev-guide/jobservice.md
     - CLI proxmox-compose: proxmox-compose/index.md
     - Сопровождение документации: dev-guide/documentation.md

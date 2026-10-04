@@ -1,47 +1,61 @@
 # Сертификаты и доверие TLS
 
 Эта страница общая для [сборки из репозитория](repository.md) и
-[готового установщика](installer.md). Примеры используют
-`labforge.example.org`, `auth.example.org` и `pve.example.org`;
-замените их своими DNS-именами. Основной сценарий — сертификаты от CA,
-которому уже доверяют браузеры и контейнеры. Для внутреннего CA выполните
-также [настройку доверия](#private-trust).
+[готового установщика](installer.md). Используйте свои DNS-имена в
+`FRONTEND_HOSTNAME` и `KC_HOSTNAME` файла `docker.env`. Для внутреннего
+лабораторного центра сертификации (CA) сертификаты выпускает **`make build-ca`**; сертификаты
+от CA организации также можно использовать.
 
-## Сертификаты для nginx { #nginx-certificates }
+## Выпуск сертификатов через Make { #private-ca }
 
-Получите сертификаты для двух DNS-имён. Имена должны присутствовать в
-**Subject Alternative Name (SAN)**; одного CN недостаточно. Можно использовать
-один сертификат с обоими SAN, скопировав его под оба ожидаемых имени.
-Срок действия, цепочку и обновление определяет ваш CA.
-
-Из корня проекта подготовьте каталог:
+После заполнения `docker.env`, из корня установки:
 
 ```bash
-umask 077
-mkdir -p deployment/nginx/ssl-prod
-chmod 700 deployment/nginx/ssl-prod
+make build-ca
 ```
 
-Скопируйте PEM-файлы от CA под следующими именами:
+Команда использует `install/ca.sh`, создаёт CA в `ca` и копирует четыре файла
+в `deployment/nginx/ssl-prod`. Сертификат `labforge.crt` содержит SAN имени
+из `FRONTEND_HOSTNAME`, `keycloak.crt` — из `KC_HOSTNAME`. Порт и путь URL
+не входят в SAN; DNS-имена записываются как DNS SAN, IP-адреса — как IP SAN.
+Основная инструкция установки использует два DNS-имени.
+
+Новый корень действует 3650 дней, серверные сертификаты — 365 дней;
+серверным сертификатам заданы ограничения CA:FALSE и назначение serverAuth.
+Существующие CA и корректные приватные ключи сохраняются. Старые сертификаты
+без SAN, с другим именем/ключом, неверной цепочкой либо остатком срока менее
+семи дней перевыпускаются. Корень не меняется автоматически; при отсутствующем
+CA-ключе, несовпадении ключа/сертификата или скором истечении корня команда
+завершается ошибкой. Не удаляйте CA ради повторного запуска.
+
+Сохраните `ca/ca-key.pem` в защищённом месте и распространяйте **только**
+`ca/ca-crt.pem`. Команда ограничивает доступ к приватным ключам; ключ CA
+не нужен nginx. Генерация сама по себе не устанавливает доверие браузеров,
+контейнеров или PVE. Для выпуска используйте версию скриптов из этой
+инструкции; старый дистрибутив может содержать прежний скрипт без SAN.
+
+## Файлы nginx и сертификаты CA организации { #nginx-certificates }
+
+nginx ожидает следующие имена:
 
 | Файл | Содержимое |
 |------|------------|
-| `deployment/nginx/ssl-prod/labforge.crt` | Сертификат интерфейса, затем промежуточные сертификаты в порядке цепочки |
-| `deployment/nginx/ssl-prod/labforge.key` | Соответствующий приватный ключ без парольной фразы для автоматического запуска nginx |
-| `deployment/nginx/ssl-prod/keycloak.crt` | Сертификат Keycloak, затем промежуточные сертификаты |
+| `deployment/nginx/ssl-prod/labforge.crt` | Сертификат интерфейса; для CA организации — затем промежуточные сертификаты цепочки |
+| `deployment/nginx/ssl-prod/labforge.key` | Соответствующий приватный ключ без парольной фразы |
+| `deployment/nginx/ssl-prod/keycloak.crt` | Сертификат Keycloak и, при необходимости, промежуточные сертификаты |
 | `deployment/nginx/ssl-prod/keycloak.key` | Соответствующий приватный ключ |
 
-Серверный fullchain обычно не включает корневой сертификат. Ключ CA
-вообще не нужен nginx и должен храниться вне checkout и Docker build context.
-После копирования ограничьте доступ:
+При CA организации получите сертификаты с SAN обоих нужных DNS-имён и
+поместите PEM под этими именами. Один сертификат с обоими SAN можно использовать
+для обоих сайтов. Не запускайте `make build-ca` поверх этих файлов: команда
+копирует сертификаты своего CA. Корень CA обычно не включается в серверную цепочку сертификатов.
 
 ```bash
 chmod 600 deployment/nginx/ssl-prod/*.key
 chmod 644 deployment/nginx/ssl-prod/*.crt
 ```
 
-Проверьте SAN, срок действия и соответствие ключей. Следующий блок рассчитан
-на Bash; он не выводит приватные ключи:
+Проверьте SAN, срок и соответствие ключей, заменив DNS-имена своими:
 
 ```bash
 (
@@ -60,112 +74,44 @@ chmod 644 deployment/nginx/ssl-prod/*.crt
 )
 ```
 
-Для каждого имени SAN должен содержать нужное DNS-имя, `-checkhost` должен
-подтвердить совпадение, `-checkend` — запас хотя бы семь суток, `cmp` —
-соответствие ключа. `-checkhost` сам по себе может учитывать CN, поэтому
-проверка SAN отдельная. При ошибке остановитесь до запуска сервисов.
-Проверка цепочки с системным CA bundle на Debian:
+Для каждого имени SAN должен содержать нужное DNS-имя. `-checkhost`
+подтверждает совпадение, `-checkend` — запас срока, `cmp` — соответствие ключа.
+Проверка SAN отдельная: один CN не заменяет SAN. Для сертификатов Make
+дополнительно проверьте цепочку:
 
 ```bash
-openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt \
-    -untrusted deployment/nginx/ssl-prod/labforge.crt \
+openssl verify -CAfile ca/ca-crt.pem -purpose sslserver \
     -verify_hostname labforge.example.org deployment/nginx/ssl-prod/labforge.crt
-openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt \
-    -untrusted deployment/nginx/ssl-prod/keycloak.crt \
+openssl verify -CAfile ca/ca-crt.pem -purpose sslserver \
     -verify_hostname auth.example.org deployment/nginx/ssl-prod/keycloak.crt
 ```
 
-Для внутреннего CA замените `-CAfile` его доверенным PEM bundle. На другом
-дистрибутиве уточните путь системного bundle. Ожидаемый результат — `OK`.
-
-В `auth.env` установите `KEYCLOAK_IGNORE_SSL=0` после генерации окружения.
-В `deployment/grafana/grafana.ini`, секции `[auth.generic_oauth]`, установите
-`tls_skip_verify_insecure = false`: в текущем образце стоит `true`.
-При публичном CA дополнительных CA-монтажей не требуется.
-
-## Внутренний CA: выпуск с SAN { #private-ca }
-
-Если у организации есть CA, используйте его процедуру выпуска. Следующий
-пример подходит для отдельной лаборатории. Он создаёт **новый** CA вне
-репозитория, два серверных сертификата на 90 дней и не перезаписывает
-существующий каталог CA. Сохраните этот каталог для обновления сертификатов;
-распространяйте только `rootCA.crt`.
-
-```bash
-CERT_WORK_DIR="$HOME/labforge-pki"
-(
-    set -eu
-    umask 077
-    mkdir -m 700 "$CERT_WORK_DIR"
-    openssl req -x509 -newkey rsa:3072 -nodes -sha256 -days 3650 \
-        -keyout "$CERT_WORK_DIR/rootCA.key" -out "$CERT_WORK_DIR/rootCA.crt" \
-        -subj '/CN=Labforge laboratory root CA' \
-        -addext 'basicConstraints=critical,CA:TRUE' \
-        -addext 'keyUsage=critical,keyCertSign,cRLSign'
-    for entry in labforge:labforge.example.org keycloak:auth.example.org; do
-        name=${entry%%:*}
-        dns=${entry#*:}
-        openssl req -new -newkey rsa:2048 -nodes -sha256 \
-            -keyout "$CERT_WORK_DIR/$name.key" -out "$CERT_WORK_DIR/$name.csr" \
-            -subj "/CN=$dns"
-        cat > "$CERT_WORK_DIR/$name.ext" <<EOF
-basicConstraints=critical,CA:FALSE
-keyUsage=critical,digitalSignature,keyEncipherment
-extendedKeyUsage=serverAuth
-subjectAltName=DNS:$dns
-EOF
-        openssl x509 -req -sha256 -days 90 \
-            -in "$CERT_WORK_DIR/$name.csr" \
-            -CA "$CERT_WORK_DIR/rootCA.crt" -CAkey "$CERT_WORK_DIR/rootCA.key" \
-            -set_serial "0x$(openssl rand -hex 16)" \
-            -extfile "$CERT_WORK_DIR/$name.ext" -out "$CERT_WORK_DIR/$name.crt"
-        openssl verify -CAfile "$CERT_WORK_DIR/rootCA.crt" \
-            -verify_hostname "$dns" "$CERT_WORK_DIR/$name.crt"
-        cp "$CERT_WORK_DIR/$name.crt" "deployment/nginx/ssl-prod/$name.crt"
-        cp "$CERT_WORK_DIR/$name.key" "deployment/nginx/ssl-prod/$name.key"
-    done
-)
-```
-
-Затем выполните проверки и установите права из предыдущего раздела. Здесь
-корневой CA подписывает сертификаты напрямую, поэтому серверный `.crt`
-содержит только leaf. При использовании промежуточного CA нужен fullchain.
-
-!!! warning "Существующая цель make build-ca"
-
-    `make build-ca` использует `install/ca.sh`: сертификаты не содержат SAN,
-    срок действия составляет 365000 дней, а имеющиеся файлы могут повторно
-    использоваться без проверки. Эта цель не подходит как основной способ
-    выпуска сертификатов для современных браузеров. Используйте CA организации
-    или приведённый выше пример с SAN.
+При CA организации задайте его набор сертификатов CA; для полной цепочки сертификатов может требоваться
+`-untrusted` с промежуточными сертификатами. При ошибке остановитесь до входа
+пользователей.
 
 ## Внутренний CA: доверие клиентов { #private-trust }
 
-Установите корень CA в доверенные корневые сертификаты рабочих станций
-пользователей и браузеров. Некоторые браузеры используют собственное
-хранилище: проверьте оба DNS-имени без обхода предупреждений TLS.
-Для Debian на сервере диагностики:
+Установите `ca/ca-crt.pem` в доверенные корни рабочих станций и браузеров.
+Некоторые браузеры имеют отдельное хранилище. Проверьте оба DNS-имени без
+обхода предупреждений TLS. Для Debian на сервере диагностики:
 
 ```bash
-sudo install -m 644 "$CERT_WORK_DIR/rootCA.crt" /usr/local/share/ca-certificates/labforge-root.crt
+sudo install -m 644 ca/ca-crt.pem /usr/local/share/ca-certificates/labforge-root.crt
 sudo update-ca-certificates
 ```
 
-Это меняет доверие **на хосте**, а не внутри Docker-контейнеров.
-Для HTTPS-запросов Haskell-сервисов к Keycloak/PVE дополнительно создайте
-производные runtime-образы с корнями CA. Если CA Proxmox другой, включите
-его публичный корень тоже. Не копируйте серверные ключи или ключ CA в этот
-build context.
+Это меняет доверие хоста, а не контейнеров. Для HTTPS-запросов Haskell-сервисов
+к Keycloak/PVE после сборки или загрузки исходных образов сервисов добавьте
+публичные корни CA в производные образы. Если PVE использует другой CA,
+добавьте его тоже. Не копируйте приватные ключи в этот контекст сборки.
 
-После сборки или загрузки всех исходных образов проверьте наличие Buildx
-(`docker buildx version`). Производная сборка добавляет только CA, без
-компиляции сервисов; Node.js/Yarn не нужны. Создайте временный контекст
-и скопируйте в него только публичные CA-сертификаты в PEM, по одному на `.crt`:
+Нужен Buildx, но компилировать сервисы повторно не требуется:
 
 ```bash
 TRUST_BUILD_DIR=$(mktemp -d)
-cp "$CERT_WORK_DIR/rootCA.crt" "$TRUST_BUILD_DIR/labforge-root.crt"
-# При отдельном CA Proxmox добавьте его корень:
+cp ca/ca-crt.pem "$TRUST_BUILD_DIR/labforge-root.crt"
+# При отдельном CA Proxmox добавьте его публичный корень:
 # cp /path/to/proxmox-root.crt "$TRUST_BUILD_DIR/proxmox-root.crt"
 cat > "$TRUST_BUILD_DIR/Dockerfile" <<'EOF'
 ARG BASE_IMAGE
@@ -176,116 +122,91 @@ EOF
 (
     set -eu
     for image in auth-service cluster-manager deployment-api frontend-server kroki-proxy jobservice jobservice-api; do
-        docker build --build-arg "BASE_IMAGE=$image:latest" \
-            -t "$image:trusted" "$TRUST_BUILD_DIR"
+        docker tag "$image:latest" "$image:ca-base"
+        docker build --build-arg "BASE_IMAGE=$image:ca-base" \
+            -t "$image:latest" "$TRUST_BUILD_DIR"
     done
 )
 ```
 
-Если Keycloak имеет публичный сертификат, а внутренний CA используется
-только PVE, вместо копирования `$CERT_WORK_DIR/rootCA.crt` скопируйте
-корень PVE в контекст; выпускать новый CA Labforge в этом случае не требуется.
+Итоговые теги остаются теми, которые использует основной Compose и Make;
+`:ca-base` сохраняет исходный образ для сборки. `CMD`/`ENTRYPOINT` наследуются,
+включая различающиеся команды запуска/миграций. После новой загрузки/сборки
+исходных образов сервисов этот шаг нужно повторить. Для CA организации замените
+источник `.crt` его публичным корнем; при публичном Keycloak и частном PVE
+добавьте только CA PVE, новый CA Labforge не нужен.
 
-Эти образы наследуют `CMD` и `ENTRYPOINT` каждого сервиса. Не заменяйте их
-общей командой: команды запуска сервисов различаются, некоторые выполняют
-миграции. После новой сборки/загрузки базовых runtime-образов повторите
-сборку `:trusted`. `KEYCLOAK_IGNORE_SSL=0` должен оставаться в `auth.env`.
+После подготовки доверия в `auth.env` задайте `KEYCLOAK_IGNORE_SSL=0`.
 
-### Gateway и Grafana { #gateway-trust }
+!!! warning "После настройки внутреннего CA перезапустите контейнеры"
 
-`PROXMOX_CA_FILE` в `websockify.env` — путь **в контейнере**, а не на хосте.
-При внутреннем CA PVE скопируйте его доверенный PEM bundle в
-`deployment/trust/proxmox-ca.crt` и подключите read-only. Имя PVE в
-`PROXMOX_API_URL` должно совпадать с SAN его сертификата.
-Если PVE имеет публично доверенный сертификат, оставьте `PROXMOX_CA_FILE`
-пустым и удалите соответствующий mount из примера.
+    Уже запущенные сервисы не подхватывают новое доверие автоматически.
+    После изменения подключённых CA-файлов перезапустите использующие их
+    контейнеры: шлюз VNC, Grafana, а при LDAP — Keycloak. При замене файла
+    через переименование пересоздайте контейнер: подключение отдельного файла
+    может продолжать указывать на прежний файл.
+
+    После сборки образов с добавленным CA, изменения переменных окружения
+    или подключений файлов **пересоздайте** соответствующие контейнеры через
+    основной Compose с профилем `app` и параметром `--force-recreate`:
+    обычный `docker restart` не применяет новый образ или окружение.
+    Например, для `auth-service`:
+
+    ```bash
+    docker compose --project-name labforge -f deployment/prod.docker-compose.yml \
+        --profile app up -d --force-recreate auth-service
+    ```
+
+    Повторите для остальных изменённых сервисов. После копирования серверных
+    сертификатов в nginx выполните `nginx -t` и **перезапустите nginx**,
+    как описано [ниже](#renewal). Затем проверьте вход и соединения с PVE/LDAP.
+
+### Шлюз и Grafana { #gateway-trust }
+
+`PROXMOX_CA_FILE` в `websockify.env` — путь **в контейнере**, не на хосте.
+Для внутреннего PVE CA подготовьте публичный набор сертификатов PEM
+`deployment/trust/proxmox-ca.crt`. Для внутреннего Keycloak CA скопируйте
+его публичный корень в `deployment/trust/labforge-ca.crt` (при Make это
+`ca/ca-crt.pem`).
+
+Добавьте нужные строки **в существующие `volumes` основного файла**
+`deployment/prod.docker-compose.yml`, сохранив остальные параметры и подключаемые файлы/каталоги:
+
+| Секция | Дополнительная строка в `volumes` |
+|--------|------------------------------|
+| `services.websocket` | `- ./trust/proxmox-ca.crt:/run/labforge-ca/proxmox-ca.crt:ro` |
+| `services.grafana` | `- ./trust/labforge-ca.crt:/run/labforge-ca/labforge-ca.crt:ro` |
+
+Пути на хосте относительны `deployment`. Создайте файлы до запуска; отсутствующий
+файл может превратиться в каталог. Make запускает этот основной Compose-файл.
+При публичном CA соответствующие дополнительные подключения файлов и каталогов не нужны.
 
 ```dotenv
 PROXMOX_CA_FILE=/run/labforge-ca/proxmox-ca.crt
 PROXMOX_INSECURE_SKIP_VERIFY=false
 ```
 
-Для Grafana подключите корень CA Keycloak через `tls_client_ca` и включите
-верификацию. Назначение этих параметров описано в
+При публичном сертификате PVE оставьте `PROXMOX_CA_FILE` пустым. Имя в
+`PROXMOX_API_URL` должно совпадать с SAN сертификата PVE.
+В `deployment/grafana/grafana.ini`, секции `[auth.generic_oauth]`, задайте
+`tls_skip_verify_insecure = false`; при внутреннем CA Keycloak также
+`tls_client_ca = /run/labforge-ca/labforge-ca.crt`. Настройки описаны в
 [документации Grafana Generic OAuth](https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/generic-oauth/).
 
-### Compose override { #compose-override }
+## Применение и обновление сертификатов { #renewal }
 
-Создайте `deployment/trust` и поместите туда **только публичные** CA bundle
-`labforge-ca.crt` (для Keycloak) и `proxmox-ca.crt` (для PVE). Затем создайте
-локальный файл `deployment/tls.override.yml` по образцу ниже. Это пример
-для обоих внутренних CA; удалите ненужные части, если один CA публичный.
-Если только PVE использует внутренний CA, Haskell-образы всё равно должны
-доверять ему, а Grafana не требует mount CA Keycloak.
-
-```yaml
-services:
-  auth-service:
-    image: auth-service:trusted
-  cluster-manager:
-    image: cluster-manager:trusted
-  deployment-api:
-    image: deployment-api:trusted
-  frontend:
-    image: frontend-server:trusted
-  kroki-proxy:
-    image: kroki-proxy:trusted
-  jobservice:
-    image: jobservice:trusted
-  jobservice-api:
-    image: jobservice-api:trusted
-  websocket:
-    volumes:
-      - ./trust/proxmox-ca.crt:/run/labforge-ca/proxmox-ca.crt:ro
-  grafana:
-    environment:
-      GF_AUTH_GENERIC_OAUTH_TLS_SKIP_VERIFY_INSECURE: "false"
-      GF_AUTH_GENERIC_OAUTH_TLS_CLIENT_CA: /run/labforge-ca/labforge-ca.crt
-    volumes:
-      - ./trust/labforge-ca.crt:/run/labforge-ca/labforge-ca.crt:ro
-  nginx:
-    volumes:
-      - ./nginx/ssl-prod:/etc/nginx/ssl:ro
-      - ./nginx/conf.prod:/etc/nginx/conf.d:ro
-```
-
-Пути override разрешаются относительно **первого** Compose-файла, то есть
-каталога `deployment`, поэтому используются `./trust` и `./nginx`.
-Предварительно создайте все файлы mounts; при отсутствии файла Docker может
-создать каталог вместо него. nginx mounts также позволяют готовому установщику
-использовать ваши сертификаты и домены с первого запуска.
-
-После заполнения всех env-файлов проверьте и запускайте **обе** конфигурации
-в указанном порядке:
+В сборке из исходников nginx-образ **встраивает конфигурации, сертификаты
+и приватные ключи**. Подготовьте их до `make build-nginx-prod`. После изменения
+можно пересобрать образ и пересоздать nginx через основной Compose:
 
 ```bash
-docker compose --project-name labforge \
-    -f deployment/prod.docker-compose.yml -f deployment/tls.override.yml \
-    --profile app config -q
-docker compose --project-name labforge \
-    -f deployment/prod.docker-compose.yml -f deployment/tls.override.yml \
-    --profile app up -d
-docker compose --project-name labforge \
-    -f deployment/prod.docker-compose.yml -f deployment/tls.override.yml \
-    --profile app ps -a
+make build-nginx-prod
+docker compose --project-name labforge -f deployment/prod.docker-compose.yml \
+    --profile app up -d --force-recreate nginx
 ```
 
-**Make-цели не подхватывают этот override автоматически.** Для всех последующих
-`up`, `ps`, `logs` и пересозданий используйте оба `-f` и тот же project name
-`labforge`. Не выполняйте `make deploy-prod` после запуска с override:
-он применит только основной файл. При read-only mounts nginx не используйте
-`make copy-nginx-prod`; изменяйте файлы на хосте и перезагружайте nginx.
-
-## Обновление сертификатов { #renewal }
-
-В обычной сборке из исходников Dockerfile nginx **встраивает конфигурации,
-сертификаты и приватные ключи в образ**. После их замены на хосте выполните
-`make build-nginx-prod`, затем пересоздайте nginx через используемую Compose
-конфигурацию (`up -d --force-recreate nginx`). Экспортированные образы nginx
-содержат ключи и требуют защищённого хранения.
-
-Для готового установщика без mounts применима процедура копирования в
-работающий контейнер:
+Готовый дистрибутив не содержит исходники MkDocs для такой пересборки.
+После `make deploy-prod` примените свои файлы к созданному nginx-контейнеру:
 
 ```bash
 make copy-nginx-prod
@@ -293,15 +214,18 @@ docker exec labforge-nginx nginx -t
 docker restart labforge-nginx
 ```
 
-Проверьте сообщения **каждого** `docker cp`: цикл Make-цели может скрыть
-раннюю ошибку. Копирование меняет только текущий контейнер; после пересоздания
-из исходного образа нужны повторное копирование или постоянные mounts.
+Проверьте результат **каждого** `docker cp`: текущая Make-цель может скрыть
+раннюю ошибку. Только затем проверяйте вход по своим доменам. Копирование
+меняет текущий контейнер; **после каждого пересоздания nginx из дистрибутива
+повторите `make copy-nginx-prod`, проверку и перезапуск**. Экспорт nginx-образа
+содержит приватные ключи и требует защищённого хранения.
 
-При mounts из override замените PEM-файлы на хосте, выполните `nginx -t` и
-`docker restart labforge-nginx`. Образ пересобирать ради сертификатов не нужно.
-Смена корня CA дополнительно требует обновления доверия браузеров, сервисных
-образов и mounted bundles. После обновления проверьте оба сайта и вход OAuth.
+Для сертификатов собственного CA повторный `make build-ca` перевыпускает
+серверные сертификаты при необходимости; затем примените их способом выше.
+Для CA организации используйте его процедуру выпуска. Смена корня требует
+обновления доверия во всех клиентах отдельно. После применения проверьте
+SAN/срок/цепочку, оба сайта и OAuth-вход.
 
-`curl -k`, `KEYCLOAK_IGNORE_SSL=1`, `PROXMOX_INSECURE_SKIP_VERIFY=true` и
-`--ignore-ssl` допустимы только как временная диагностика на изолированном
-стенде. Они не подтверждают корректность TLS и не заменяют настройку доверия.
+`curl -k`, `KEYCLOAK_IGNORE_SSL=1` и `PROXMOX_INSECURE_SKIP_VERIFY=true`
+могут использоваться для временной диагностики изолированной среды;
+они не подтверждают корректность TLS.

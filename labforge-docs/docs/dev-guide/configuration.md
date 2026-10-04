@@ -1,8 +1,8 @@
 # Конфигурация сервисов
 
-Справочник относится к production Compose и исходникам этой версии. Для
-установки начните с [bundle](../install-guide/installer.md) или
-[сборки вручную](../install-guide/repository.md); не заменяйте рабочие env
+Справочник относится к Compose для эксплуатации и исходникам этой версии. Для
+установки начните с [готового дистрибутива](../install-guide/installer.md) или
+[сборки вручную](../install-guide/repository.md); не заменяйте рабочие файлы окружения
 образцами при обновлении.
 
 ## Файлы и применение изменений
@@ -10,13 +10,13 @@
 В корне установки находятся `docker.env` и восемь файлов: `auth.env`,
 `cluster.env`, `deployment.env`, `frontend.env`, `kroki.env`, `jobservice.env`,
 `jobservice-api.env`, `websockify.env`. Они содержат секреты. Храните их
-с ограниченными правами, вне Git, и не присылайте полный вывод Compose config.
+с ограниченными правами, вне Git, и не присылайте полный вывод `docker compose config`.
 
-Production Compose читает сначала `docker.env`, затем env соответствующего
+Compose для эксплуатации читает сначала `docker.env`, затем файл окружения соответствующего
 сервиса: совпадающее значение во втором файле имеет приоритет. Явное
-`environment` в Compose/override переопределяет `env_file`. Haskell-приложения
+`environment` в основном Compose переопределяет `env_file`. Haskell-приложения
 также пытаются загрузить `./.env` из своего рабочего каталога через `LoadEnv`;
-Go gateway получает параметры из окружения процесса. Не смешивайте эти способы
+шлюз на Go получает параметры из окружения процесса. Не смешивайте эти способы
 без проверки фактической конфигурации контейнера.
 
 `make fill-keycloak` получает данные клиентов в `.clients.json`;
@@ -26,32 +26,32 @@ Go gateway получает параметры из окружения проц�
 `KEYCLOAK_URL`. Защитите `.clients.json` как файл секретов и перед повторным
 заполнением сохраните действующую конфигурацию.
 
-После изменения env нужен `compose up -d`/пересоздание соответствующих
-контейнеров с [тем же набором override](../admin-guide/operations.md#compose-command).
+После изменения окружения нужен `compose up -d`/пересоздание соответствующих
+контейнеров через [основной Compose для эксплуатации](../admin-guide/operations.md#compose-command).
 `restart` не загружает новое окружение. Переменные первоначальной инициализации
 PostgreSQL/Keycloak не меняют уже существующие пароли/БД автоматически.
 
 ## Общие соединения
 
-Значения в таблицах — **runtime defaults**, если параметр отсутствует, а не
-рекомендованные production-секреты. Не используйте пароли из образцов.
+Значения в таблицах — **значения по умолчанию при запуске**, если параметр отсутствует, а не
+рекомендованные секреты рабочей системы. Не используйте пароли из образцов.
 
-| Переменные | Потребитель | Требование / default |
+| Переменные | Потребитель | Требование / значение по умолчанию |
 |------------|-------------|----------------------|
-| `POSTGRES_HOST`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | cluster-manager, deployment-api, jobservice-api | Обязательны; пароль — секрет; основной DB образца `labforge` |
+| `POSTGRES_HOST`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | cluster-manager, deployment-api, jobservice-api | Обязательны; пароль — секрет; основная БД образца `labforge` |
 | `POSTGRES_PORT` | Те же Haskell-сервисы | Целое; `5432` |
-| `REDIS_HOST`, `REDIS_PORT` | auth, deployment, kroki, worker, jobservice-api | Для соединения нужны оба; образец `redis:6379` |
+| `REDIS_HOST`, `REDIS_PORT` | auth, deployment, kroki, обработчик задач, jobservice-api | Для соединения нужны оба; образец `redis:6379` |
 | `RABBITMQ_HOST`, `RABBITMQ_USER`, `RABBITMQ_PASS` | jobservice, jobservice-api | Обязательны; пароль — секрет |
-| `RABBITMQ_PORT`, `RABBITMQ_VHOST` | Те же | `5672`, `/`; VHOST отсутствует в sample |
-| `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET` | Прикладные сервисы и gateway | Собственный служебный клиент; секрет обязателен для авторизации |
-| `DEBUG` | Haskell-сервисы, читающие этот env | `1` включает debug; sample `0`; jobservice-api включает подробность флагом `-v` |
+| `RABBITMQ_PORT`, `RABBITMQ_VHOST` | Те же | `5672`, `/`; VHOST отсутствует в образце |
+| `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET` | Прикладные сервисы и шлюз VNC | Собственный служебный клиент; секрет обязателен для авторизации |
+| `DEBUG` | Haskell-сервисы, читающие эти переменные окружения | `1` включает отладочный режим; в образце `0`; jobservice-api включает подробность флагом `-v` |
 
-В некоторых Haskell-сервисах debug выводит **всё окружение**, включая секреты.
+В некоторых Haskell-сервисах отладочный режим выводит **всё окружение**, включая секреты.
 Оставляйте `DEBUG=0` и не включайте `-v` jobservice-api для обычного сбора
 журналов. Наличие переменной не гарантирует корректность её значения:
-`lookupEnvDefault` возвращает default при ошибке числового разбора,
+`lookupEnvDefault` возвращает значение по умолчанию при ошибке числового разбора,
 `REDIS_PORT` разбирается через `read` и может завершить процесс при ошибке.
-Проверяйте положительные значения портов/лимитов, не полагаясь на fallback.
+Проверяйте положительные значения портов/лимитов, не полагаясь на резервное значение.
 
 ## Связь сервисов
 
@@ -59,73 +59,73 @@ PostgreSQL/Keycloak не меняют уже существующие парол
 `0` (только строка `1` отключает проверку), `<NAME>_TIMEOUT` — секунды,
 по умолчанию `30` при отсутствии/ошибке разбора. Используйте положительное
 число. Публичные URL включают схему и домен; внутренние адреса соответствуют
-hostname в Docker-сети.
+именам узлов в Docker-сети.
 
 | Префикс | Назначение | Потребители |
 |---------|------------|-------------|
-| `AUTH` | auth-service | cluster, deployment, frontend, kroki, worker, jobservice-api, gateway |
-| `CLUSTER` | cluster-manager | deployment, frontend, worker, gateway |
-| `DEPLOYMENT` | deployment-api | cluster, frontend, kroki, worker, jobservice-api, gateway |
-| `KROKI` | kroki-proxy | frontend |
-| `JOBSERVICE` | jobservice-api | deployment, frontend, worker |
+| `AUTH` | auth-service | cluster, deployment, веб-интерфейс, kroki, обработчик задач, jobservice-api, шлюз VNC |
+| `CLUSTER` | cluster-manager | deployment, веб-интерфейс, обработчик задач, шлюз VNC |
+| `DEPLOYMENT` | deployment-api | cluster, веб-интерфейс, kroki, обработчик задач, jobservice-api, шлюз VNC |
+| `KROKI` | kroki-proxy | веб-интерфейс |
+| `JOBSERVICE` | jobservice-api | deployment, веб-интерфейс, обработчик задач |
 | `KEYCLOAK` | Keycloak | auth-service |
-| `KROKI_SERVER` | Kroki | kroki-proxy; sample `http://kroki-server:8000` |
+| `KROKI_SERVER` | Kroki | kroki-proxy; образец `http://kroki-server:8000` |
 
-Gateway читает URL, но **не читает** Haskell-параметры `*_TIMEOUT` и
-`*_IGNORE_SSL`; его timeout фиксирован в коде: 10 секунд.
+Шлюз читает URL, но **не читает** Haskell-параметры `*_TIMEOUT` и
+`*_IGNORE_SSL`; время ожидания ответа фиксировано в коде: 10 секунд.
 Универсального `<NAME>_TOKEN` для этих HTTP-соединений нет: сервисы получают
-client-credentials токен через auth-service. [Служебные роли](../keycloak/users-role.md)
+токен служебного клиента через auth-service. [Служебные роли](../keycloak/users-role.md)
 и [доверие к CA](../install-guide/certificates.md) настраиваются отдельно.
 
 ## auth-service
 
-| Переменная | Runtime default / назначение |
+| Переменная | Значение по умолчанию при запуске / назначение |
 |------------|------------------------------|
 | `KEYCLOAK_URL` | Обязательный базовый URL Keycloak |
-| `KEYCLOAK_REALM` | `ln2`; должен совпадать с созданным realm |
+| `KEYCLOAK_REALM` | `ln2`; должен совпадать с созданной областью Keycloak |
 | `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET` | Служебный клиент auth-service и его секрет |
 | `AUTH_KEYCLOAK_CLIENT` | `ln2`; браузерный клиент |
 | `AUTH_KEYCLOAK_SECRET` | Обязательный секрет браузерного клиента |
-| `AUTH_CALLBACK_URL` | Обязательный внешний `https://домен/api/auth/callback`; разрешён в redirect URI клиента |
+| `AUTH_CALLBACK_URL` | Обязательный внешний `https://домен/api/auth/callback`; разрешён в URI перенаправления клиента |
 | `AUTH_COOKIE_AGE` | `86400` секунд; не продлевает сам JWT; некорректное число может вызвать ошибку `read` |
-| `KEYCLOAK_IGNORE_SSL` | Runtime `0`, **sample `1`**; после установки доверенного CA задайте `0` |
+| `KEYCLOAK_IGNORE_SSL` | По умолчанию `0`, **в образце `1`**; после установки доверенного CA задайте `0` |
 | `KEYCLOAK_TIMEOUT` | `30` секунд |
 
-Изменение realm/client/callback требует согласованного изменения Keycloak,
-nginx и внешних адресов. Пустые секреты/callback приводят к отказу запуска.
+Изменение области Keycloak, клиента или адреса возврата после входа требует согласованного изменения Keycloak,
+nginx и внешних адресов. Пустые секреты или адрес возврата после входа приводят к отказу запуска.
 
-## deployment-api, worker и jobservice-api
+## deployment-api, обработчик задач и jobservice-api { #deployment-api-worker-jobservice-api }
 
-| Переменная | Сервис | Runtime / sample | Значение |
+| Переменная | Сервис | По умолчанию / в образце | Значение |
 |------------|--------|------------------|----------|
-| `STAND_VM_LIMIT` | deployment-api | `100` / `100` | Максимум VM в шаблоне |
+| `STAND_VM_LIMIT` | deployment-api | `100` / `100` | Максимум ВМ в шаблоне |
 | `STAND_NETWORK_LIMIT` | deployment-api | `100` / `100` | Максимум сетей в шаблоне |
 | `DEPLOY_SDN_ZONE` | jobservice | Обязателен / `default` | Существующая SDN-зона PVE для сетей стендов |
-| `THREADS_AMOUNT` | jobservice | `4` / `4` | Число worker threads |
+| `THREADS_AMOUNT` | jobservice | `4` / `4` | Число потоков обработки задач |
 | `CONCURRENT_DEPLOYMENTS` | jobservice | `2` / `2` | Параллелизм развертываний; не квота PVE |
-| `TASK_MAX_LIFETIME` | jobservice-api | **`60` / `300`** секунд | Порог без heartbeat для running-задачи |
+| `TASK_MAX_LIFETIME` | jobservice-api | **`60` / `300`** секунд | Порог без сигнала активности для задачи в состоянии `running` |
 
-`TASK_MAX_LIFETIME` не задаёт универсальный timeout всех PVE-операций.
+`TASK_MAX_LIFETIME` не задаёт универсальное время ожидания всех PVE-операций.
 Другие записи очищаются после 600 секунд без обновления; подробности и
 последствия [отмены задач](../usage-guide/tasks.md). Настройте параллелизм
-по capacity PVE, затем проверьте одноразовое развертывание.
+с учётом доступных ресурсов PVE, затем проверьте одноразовое развертывание.
 
-## Go gateway: websockify.env
+## Шлюз на Go: websockify.env { #go-gateway-websockifyenv }
 
-| Переменная | Требование / runtime default |
+| Переменная | Требование / значение по умолчанию при запуске |
 |------------|------------------------------|
-| `AUTH_URL`, `CLUSTER_URL`, `DEPLOYMENT_URL` | Обязательные абсолютные HTTP(S) URL без query/fragment |
+| `AUTH_URL`, `CLUSTER_URL`, `DEPLOYMENT_URL` | Обязательные абсолютные HTTP(S) URL без параметров запроса/фрагмента |
 | `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET` | Обязательный служебный клиент `websockify` |
 | `PROXMOX_API_URL` | Обязательный `https://pve.example:8006`, **без `/api2/json`**; только пустой путь или `/` |
 | `PROXMOX_API_TOKEN` | Обязательный **полный** заголовок `PVEAPIToken=user@pve!gateway=secret` |
 | `PROXMOX_CA_FILE` | Необязательный путь к PEM внутри контейнера; добавляется к системным CA |
-| `PROXMOX_INSECURE_SKIP_VERIFY` | Boolean, `false`; ошибка разбора останавливает запуск |
+| `PROXMOX_INSECURE_SKIP_VERIFY` | Логическое значение, `false`; ошибка разбора останавливает запуск |
 | `VNC_CLIENT_MAX_MESSAGE_BYTES` | `1048576` (1 MiB) — одно сообщение браузера |
 | `VNC_PROXMOX_MAX_MESSAGE_BYTES` | `67108864` (64 MiB) — одно сообщение PVE |
 
-Оба message limits — положительные целые не более `268435456` (256 MiB);
-пустая строка использует default. CA должен существовать в контейнере и
-содержать сертификаты; mount задаётся override. Query/fragment
+Оба лимита сообщений — положительные целые не более `268435456` (256 MiB);
+пустая строка использует значение по умолчанию. CA должен существовать в контейнере и
+содержать сертификаты; подключение файла или каталога добавляется в основной Compose. Параметры запроса/фрагмент
 `PROXMOX_API_URL` код удаляет, поэтому не добавляйте их в конфигурацию.
 Здесь формат URL/токена отличается от [CLI](../proxmox-compose/index.md)
 и записи узла в [API](api.md).
@@ -134,12 +134,12 @@ nginx и внешних адресов. Пустые секреты/callback п�
 
 | Переменные | Назначение |
 |------------|------------|
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `PGDATA` | Инициализация PostgreSQL; sample DB `labforge`, путь `/data/postgres` |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `PGDATA` | Инициализация PostgreSQL; в образце БД `labforge`, путь `/data/postgres` |
 | `POSTGRES_HOST` | Адрес БД для приложения (`postgres` в Docker-сети) |
-| `POSTGRES_MULTIPLE_DATABASES` | Дополнительные БД init-скрипта; sample `keycloak`; применяется на пустом PGDATA |
-| `KC_DB`, `KC_DB_URL`, `KC_DB_USERNAME`, `KC_DB_PASSWORD` | Keycloak SQL backend; sample PostgreSQL DB `keycloak`, credentials основной PostgreSQL-роли |
+| `POSTGRES_MULTIPLE_DATABASES` | Дополнительные БД скрипта инициализации; образец `keycloak`; применяется на пустом PGDATA |
+| `KC_DB`, `KC_DB_URL`, `KC_DB_USERNAME`, `KC_DB_PASSWORD` | SQL-хранилище Keycloak; в образце БД PostgreSQL `keycloak`, учётные данные основной PostgreSQL-роли |
 | `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD` | Первоначальный доступ Keycloak; секрет, не ежедневный способ сброса пароля |
-| `KEYCLOAK_REALM` | Realm установщика и auth-service |
+| `KEYCLOAK_REALM` | Область Keycloak установщика и auth-service |
 | `KC_HOSTNAME` | Внешний HTTPS URL Keycloak |
 | `FRONTEND_HOSTNAME`, `FRONTEND_DOMAIN` | Внешний URL и доменное имя Labforge для установщика/nginx |
 | `RABBITMQ_DEFAULT_USER`, `RABBITMQ_DEFAULT_PASS` | Инициализация учётной записи брокера |
@@ -148,8 +148,8 @@ nginx и внешних адресов. Пустые секреты/callback п�
 | `REDIS_HOST`, `REDIS_PORT` | Адрес Redis для приложения |
 | `AUTH_URL`, `CLUSTER_URL`, `DEPLOYMENT_URL`, `KROKI_URL`, `JOBSERVICE_URL` | Внутренние URL сервисов |
 
-TLS/LDAP могут добавлять `KC_*` в override: это параметры установленного
-Keycloak, например [truststore LDAP](../admin-guide/identity.md).
+Параметры `KC_*` для установленного Keycloak можно добавить в `docker.env`,
+например [хранилище доверия LDAP](../admin-guide/identity.md).
 Данные инициализации существующей БД меняйте через поддерживаемые операции
-соответствующего продукта, с backup; `docker.env` должен затем соответствовать
+соответствующего продукта, с резервной копией; `docker.env` должен затем соответствовать
 фактическим данным. Сетевые порты описаны в [требованиях доступа](../install-guide/network-access.md).
