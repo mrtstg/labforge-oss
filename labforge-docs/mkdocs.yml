@@ -54,7 +54,9 @@ nav:
     - Маски действия: usage-guide/action-mask.md
   - Руководство установки:
     - Требования к окружению: install-guide/requirements.md
-    - Установка из установщика: install-guide/installer.md
+    - Установка из готового bundle: install-guide/installer.md
+    - Установка из репозитория: install-guide/repository.md
+    - Сертификаты и доверие TLS: install-guide/certificates.md
     - Пост-установочные шаги: install-guide/postinstall.md
     - Сетевые и пользовательские доступы: install-guide/network-access.md
   - Работа с Keycloak:
@@ -65,9 +67,6 @@ nav:
   - proxmox-compose:
     - Основы использования: proxmox-compose/index.md
   - Known issues: known-issues.md
-
-draft_docs: |
-  install-guide/repository.md
 
 markdown_extensions:
   - attr_list
