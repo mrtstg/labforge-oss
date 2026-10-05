@@ -21,23 +21,14 @@ cd labforge
 make restore-images
 ```
 
-Сохраните номер релиза. Прочитайте результат **каждого** `docker load`:
-текущая Make-цель может скрыть ошибку ранней загрузки. Перед продолжением
-убедитесь, что все образы из `IMAGES_LIST` в Makefile есть локально:
-
-```bash
-docker image ls
-```
-
 Не удаляйте архив или `images` до проверки успешной загрузки. Исходники
 сервисов, Node.js и Yarn для загрузки готовых образов не нужны.
 
 ## 2. Общая конфигурация
 
 ```bash
-umask 077
 cp docker-sample.env docker.env
-chmod 600 docker.env
+chmod 600 docker.env # опционально
 ```
 
 Заполните `docker.env` до первого запуска БД:
@@ -57,8 +48,7 @@ chmod 600 docker.env
 Сохраните остальные внутренние адреса и имена БД из образца. Файл читается
 Bash и Compose: для паролей подходит `openssl rand -hex 24`, не вставляйте
 неэкранированные специальные символы оболочки или пробелы вокруг `=`. Уже созданные пароли
-в PostgreSQL/RabbitMQ не меняются от редактирования окружения. При существующем
-`pgdata` остановитесь. Защитите файлы окружения и `.clients.json` от публикации.
+в PostgreSQL/RabbitMQ не меняются от редактирования окружения.
 
 ## 3. Домены и TLS
 
@@ -93,33 +83,20 @@ nginx-образ дистрибутива содержит файлы сборщ
 ## 4. Минимальный стек и Keycloak
 
 ```bash
-docker compose --project-name labforge -f deployment/prod.docker-compose.yml config -q
 make deploy-prod-minimal
 docker compose --project-name labforge -f deployment/prod.docker-compose.yml ps -a
 ```
 
-Ожидаются пять сервисов: PostgreSQL, Keycloak, Redis, Loki и Alloy.
-До создания клиентов выполните [проверки готовности](repository.md#minimal-start):
-`pg_isready`, `SELECT 1` в БД `keycloak`, `redis-cli ping`, HTTP 200 внутри
-Keycloak и вход первоначального администратора через `kcadm.sh`. Три контейнера
-или строка «Running the server» не являются актуальным критерием готовности.
-При ошибке смотрите журналы, повторите проверку после инициализации;
-не продолжайте при повторных запусках или ошибках БД/авторизации.
+Ожидаются пять сервисов: PostgreSQL, Keycloak, Redis, Loki и Alloy. Проверьте состояние контейнеров и наличие строки
+"Running the server..." при выполнении команды `docker logs --tail 250 keycloak`.
 
 После готовности:
 
 ```bash
-umask 077
 make fill-keycloak
-chmod 600 .clients.json
-```
-
-Выполните [проверку девяти клиентов и секретов](repository.md#service-environment)
-через `jq -e`, затем:
-
-```bash
+chmod 600 .clients.json # опционально
 make fill-envs
-chmod 600 auth.env cluster.env deployment.env frontend.env kroki.env jobservice.env jobservice-api.env websockify.env
+chmod 600 auth.env cluster.env deployment.env frontend.env kroki.env jobservice.env jobservice-api.env websockify.env # опционально
 ```
 
 Проверьте все восемь файлов, отсутствие пустых/`null`/`<SECRET>` секретов,
@@ -172,7 +149,7 @@ nginx из дистрибутива повторите копирование, �
 Выполните [пост-установочные шаги](postinstall.md): новый администратор
 Labforge со сменой временного пароля, пользователи/группы/роли, SDN-зона,
 PVE-узлы, образ ВМ и шаблон. Затем выполните
-[проверки интерфейса, стенда, консоли, документации и Grafana](repository.md#verify-installation)
+проверки интерфейса, стенда, консоли, документации и Grafana
 на одноразовом стенде. Первоначальный администратор Keycloak не заменяет
 администратора Labforge; доступность API версии не доказывает все права PVE.
 
@@ -180,12 +157,10 @@ PVE-узлы, образ ВМ и шаблон. Затем выполните
 
 После изменения окружения пересоздайте сервис через основной Compose с именем проекта `labforge` и профилем `app`; `make deploy-prod` применяет изменения.
 `docker restart` не перечитывает окружение. Для сертификатов/конфигурации nginx
-повторите `make copy-nginx-prod`, `nginx -t` и перезапуск по
-[инструкции TLS](certificates.md#renewal).
+повторите:
 
-Смотрите [решение проблем](repository.md#troubleshooting) и
-[сетевую матрицу](network-access.md): интерфейс управления RabbitMQ на 15672 должен быть
-доступен только администраторам. Текущий Compose с Keycloak `start-dev` и
-широкими правами клиентов требует отдельной настройки защиты для публичной
-эксплуатации. Обновление и восстановление существующих данных этой инструкцией
-не покрываются.
+```bash
+make copy-nginx-prod
+docker exec labforge-nginx nginx -t
+docker restart labforge-nginx
+```

@@ -41,7 +41,8 @@ Labforge. Локальный `admin` Grafana и токены PVE также от
 `jobservice.env` (по умолчанию `default`). Проверены зоны `simple` и `vxlan`.
 Зона и соответствующая конфигурация должны быть доступны на выбранных узлах
 до первого развертывания. Если изменили окружение после запуска, пересоздайте
-`jobservice` через используемую Compose-конфигурацию.
+`jobservice` через используемую Compose-конфигурацию, отредактировав файл окружения 
+`jobservice.env` и выполните команду `make deploy-prod`.
 
 ## Узлы Proxmox { #add-node }
 
@@ -60,34 +61,34 @@ Labforge. Локальный `admin` Grafana и токены PVE также от
 | `--start-vmid` | Начало диапазона новых VMID, по умолчанию 100; выберите свободный диапазон без пересечения с шаблонами/чужими ВМ |
 | `--ignore-ssl` | Опционально отключает проверку TLS PVE/агента; только временная диагностика изолированного стенда |
 
-Имя PVE в URL должно совпадать с SAN сертификата; внутренний CA должен быть
-доверенным внутри Haskell-образов по [инструкции TLS](certificates.md#private-trust).
-Не используйте `--ignore-ssl` как штатную настройку.
 
-Пример для узла `pve1` и диапазона от 1000. Ввод токена через `read` помогает
-не записывать его литералом в историю командной оболочки; токен всё равно передаётся CLI
-аргументом, поэтому не публикуйте вывод диагностики процессов:
+Для этого используется следующая команда
 
 ```bash
-read -rsp 'PVE token без PVEAPIToken=: ' LABFORGE_NODE_TOKEN
-printf '\n'
-docker exec -it labforge-cluster ./haskell-binary create-node \
-    --name pve1 --api-url https://pve.example.org:8006/api2/json \
-    --token "$LABFORGE_NODE_TOKEN" --start-vmid 1000
-unset LABFORGE_NODE_TOKEN
-docker exec -it labforge-cluster ./haskell-binary check --node pve1
+docker exec -it labforge-cluster ./haskell-binary <аргументы>
 ```
 
-Ожидаются `Node created!` и `Successful response!`. `Node exists!` означает,
-что запись уже есть; не удаляйте её ради повторного выполнения инструкции.
-При несовпадении имён с PVE развертывание не найдёт узел.
-`Failure response: …` требует проверки TLS, DNS, маршрута, токена и прав;
-`Node not found` — проверки регистрации имени. До исправления не продолжайте.
+Для простоты можете завести alias, например:
 
-`check` запрашивает версию API PVE: это проверка доступности из контейнера,
-но не полного набора прав для стендов. Формат шлюза VNC в `websockify.env`
-другой: `PROXMOX_API_TOKEN=PVEAPIToken=user@pve!gateway=secret`, а
-`PROXMOX_API_URL` не содержит `/api2/json`.
+```bash
+alias lnmgr="docker exec -it labforge-cluster ./haskell-binary"
+```
+
+После добавления, вы можете проверить доступ к ноде:
+
+```
+docker exec -it labforge-cluster ./haskell-binary check --node <имя сервера в PVE>
+```
+
+Пример команд
+
+```
+~ ➤ lnmgr create-node --name example --api-url https://192.168.1.101:8006/api2/json --ignore-ssl --token 'root@pam!token=0636f001-07d4-4423-a8c9-8c58261c747a' --start-vmid 100
+Node created!
+~ ➤ lnmgr check --node example
+Successful response!
+~ ➤ lnmgr delete --node example
+```
 
 ## Образ, шаблон и первый стенд
 
@@ -99,7 +100,7 @@ docker exec -it labforge-cluster ./haskell-binary check --node pve1
 
 Создайте небольшой [шаблон развертывания](../usage-guide/deployment-templates.md)
 и назначьте его тестовой группе. Выполните
-[приёмочные проверки](repository.md#verify-installation): создание/запуск ВМ,
+приёмочные проверки: создание/запуск ВМ,
 сеть, VNC, OAuth и Grafana. После проверки удалите только созданный тестовый
 стенд и убедитесь, что его ресурсы освобождены. При ошибках используйте
 [руководство развертываний](../usage-guide/deployment-errors.md).

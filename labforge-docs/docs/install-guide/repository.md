@@ -64,7 +64,6 @@ git rev-parse HEAD
 До первого запуска PostgreSQL подготовьте `docker.env`:
 
 ```bash
-umask 077
 cp docker-sample.env docker.env
 chmod 600 docker.env
 ```
@@ -134,7 +133,6 @@ grep -n server_name deployment/nginx/conf.prod/labforge.conf deployment/nginx/co
 запустите сервисы без профиля `app`:
 
 ```bash
-docker compose --project-name labforge -f deployment/prod.docker-compose.yml config -q
 make deploy-prod-minimal
 docker compose --project-name labforge -f deployment/prod.docker-compose.yml ps -a
 ```
@@ -180,33 +178,9 @@ docker exec keycloak bash -ec '
 После успешных проверок создайте область Keycloak, роли и клиентов:
 
 ```bash
-umask 077
 make fill-keycloak
 chmod 600 .clients.json
 ```
-
-Прочитайте сообщения скрипта: не все ошибки отдельных команд останавливают
-Make-цель. Проверьте, что `.clients.json` содержит ровно одну запись с
-непустым секретом для каждого из девяти прикладных клиентов, не выводя секреты:
-
-```bash
-jq -e '
-    . as $clients |
-    all(["cluster-manager", "deployment-api", "frontend-service", "kroki-proxy",
-         "ln2", "auth-service", "jobservice", "jobservice-api", "websockify"][];
-        . as $id |
-        [$clients[] | select(.clientId == $id)] |
-        length == 1 and
-        (.[0].secret | type == "string" and . != "" and . != "null" and . != "<SECRET>")
-    )
-' .clients.json > /dev/null
-```
-
-Проверка должна завершиться с кодом 0. Если секрет отсутствует, равен `null`
-или есть дубликат, остановитесь: сначала исправьте клиента в Keycloak.
-Проверка JSON не доказывает корректность назначения всех ролей. После
-полного запуска дополнительно проверьте роли, служебные учётные записи и настройку сопоставления
-`groups` клиента `ln2` в консоли Keycloak.
 
 Сгенерируйте конфигурации:
 
@@ -311,19 +285,16 @@ chmod 600 auth.env cluster.env deployment.env frontend.env kroki.env jobservice.
 После заполнения восьми файлов окружения и сборки образов выполните:
 
 ```bash
-docker compose --project-name labforge -f deployment/prod.docker-compose.yml --profile app config -q
 make deploy-prod
 docker compose --project-name labforge -f deployment/prod.docker-compose.yml --profile app ps -a
 docker exec labforge-nginx nginx -t
-docker exec labforge-rabbitmq rabbitmq-diagnostics -q ping
 ```
 
 Ожидается **20 сервисов** текущего Compose, отсутствие циклических перезапусков,
-успешные проверки nginx и RabbitMQ. Большинство сервисов не имеет проверок работоспособности контейнеров:
+успешные проверки nginx. Большинство сервисов не имеет проверок работоспособности контейнеров:
 `running` подтверждает запуск процесса, но не работоспособность приложения.
 Проверьте журналы `labforge-auth`, `labforge-cluster`, `labforge-deployment`,
 `labforge-jobservice` и `labforge-jobservice-api` на ошибки TLS, БД и брокера.
-Секреты из журналов не публикуйте.
 
 С доверенного клиентского компьютера проверьте оба домена:
 
@@ -335,76 +306,8 @@ curl --fail --silent --show-error https://labforge.example.org/docs/ > /dev/null
 Замените `ln2`, если выбрана другая область Keycloak. Для внутреннего CA добавьте
 `--cacert ca/ca-crt.pem` для CA, выпущенного через Make, либо путь к своему
 набор сертификатов CA; также можно установить корень в системное хранилище.
-Проверьте доступ к Keycloak также из прикладных контейнеров: успех запроса
-с хоста не доказывает их DNS/маршрут/доверие. Например, из образа сервиса
-авторизации с установленными CA:
 
-```bash
-docker exec labforge-auth openssl s_client \
-    -connect auth.example.org:443 -servername auth.example.org \
-    -verify_hostname auth.example.org -verify_return_error \
-    -CAfile /etc/ssl/certs/ca-certificates.crt < /dev/null
-```
-
-Ожидается успешная проверка цепочки и имени (`Verify return code: 0 (ok)`).
-Повторите для сервисов с отдельными CA-настройками и для PVE из
-`labforge-cluster`. Ошибки OAuth/TLS и журналы помогут обнаружить различия.
-Не обходите TLS ради продолжения.
 
 ## 9. Настройка приложения { #configure-application }
 
-Выполните [пост-установочные действия](postinstall.md):
-
-1. Создайте `labforge_admin`, войдите и сразу смените временный пароль.
-2. Создайте пользователей, назначьте роли и добавьте участников в группы.
-3. Создайте SDN-зону, совпадающую с `DEPLOY_SDN_ZONE`.
-4. Зарегистрируйте PVE-узлы с правильными именами, URL и токенами; выполните `check`.
-5. Зарегистрируйте [образ ВМ](../usage-guide/image-management.md) и создайте
-   [шаблон развертывания](../usage-guide/deployment-templates.md).
-
-Первоначальный администратор Keycloak в `master` не является пользователем Labforge.
-Успех `check` подтверждает доступ к API версии, но не все права клонирования,
-SDN и консоли. Не переходите к пользовательским стендам без этих настроек.
-
-## 10. Проверка результата { #verify-installation }
-
-Сначала используйте отдельную тестовую группу и небольшой **одноразовый**
-стенд на выделенных для проверки ресурсах PVE.
-
-| Проверка | Ожидаемый результат |
-|----------|---------------------|
-| Вход в интерфейс | Переход в Keycloak и обратно; смена временного пароля; доступные по ролям страницы |
-| Область Keycloak | Девять клиентов, роли и служебные учётные записи, сопоставление `groups` у `ln2`; корректные URL перенаправления |
-| Развертывание | Задание проходит через API, обработчик задач и RabbitMQ, ВМ создаётся и запускается в нужной сети |
-| VNC | Изображение ВМ, ввод, повторное подключение и полноэкранный режим; нет 404 на JS/CSS и ошибок WebSocket |
-| Документация | `/docs/` открывается, руководство по сборке и сертификаты присутствуют в навигации |
-| Grafana | `/grafana/` открывается; OAuth работает для пользователя с ролью `grafana-viewer`, `grafana-editor` или `grafana-admin` |
-| Завершение проверки | Удаляется только созданный одноразовый стенд; ВМ/сети проверки освобождаются |
-
-При ошибке не считайте установку завершённой. Зафиксируйте SHA исходников,
-версии инструментов и результат проверок без секретов.
-
-## Изменение конфигурации и ограничения { #configuration-changes }
-
-После изменения `*.env` выполняйте `up -d --force-recreate <service>` с той же
-Compose-конфигурацией, именем проекта и профилем `app`. Обычный `docker restart`
-не перечитывает файлы окружения. Замена сертификатов или конфигурации nginx требует
-[пересборки образа либо копирования через Make](certificates.md#renewal).
-
-Текущий Compose использует Keycloak `start-dev`, широкие разрешения клиентов
-и привилегированные контейнеры мониторинга; интерфейс управления RabbitMQ публикуется
-на 15672. Это базовый сценарий установки, а не завершённая настройка защиты
-для публичной эксплуатации. Ограничьте доступ к интерфейсам управления по
-[сетевой матрице](network-access.md). Обновление, резервное копирование и
-восстановление существующих данных требуют отдельного плана.
-
-## Решение проблем { #troubleshooting }
-
-| Симптом | Что проверить |
-|---------|----------------|
-| TLS/OAuth не работает | SAN, срок и цепочку; DNS/доступ к обоим именам из браузеров и контейнеров; CA внутри образов; адрес возврата после входа и область Keycloak |
-| Секрет пустой, `null`, `invalid_client` | Девять записей `.clients.json`, вывод `fill-keycloak`, секреты всех восьми файлов окружения; после исправления пересоздать сервисы |
-| Ошибка подключения к БД | PostgreSQL готов, БД `keycloak` создана, пары `POSTGRES_*`/`KC_DB_*` совпадают; существующие пароли не меняются через окружение |
-| Обработчик задач/API не обрабатывает задания | RabbitMQ готов; пары `RABBITMQ_DEFAULT_*`/`RABBITMQ_*`; журналы обоих jobservice; SDN-зона и доступ PVE |
-| Сервис не компилируется после изменений библиотек | Сначала пересобрать `labforge-haskell`, затем сервисы |
-| Консоль пустая, JS/CSS 404 или WebSocket не открывается | [Проверка VNC-артефактов](../dev-guide/vnc.md); URL, токен и CA шлюза VNC; `VM.Console`, доступ 8006 и журналы nginx и шлюза VNC |
+Выполните [пост-установочные действия](postinstall.md).

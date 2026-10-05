@@ -46,7 +46,6 @@ nav:
     - Назначенные стенды: user-guide/stands.md
     - Консоль ВМ: user-guide/console.md
     - Снапшоты: user-guide/snapshots.md
-    - Если что-то не работает: user-guide/troubleshooting.md
   - Преподавателям:
     - Подготовка занятия: usage-guide/index.md
     - Первое занятие: usage-guide/first-lesson.md
@@ -71,10 +70,8 @@ nav:
       - Роли: keycloak/users-role.md
       - Группы: keycloak/creating-groups.md
     - Эксплуатация:
-      - Ежедневные проверки: admin-guide/operations.md
       - LDAP и аккаунты организации: admin-guide/identity.md
       - Мониторинг: usage-guide/monitoring.md
-    - Обращение за помощью: admin-guide/support.md
   - Техническая справка:
     - Общее описание системы: dev-guide/index.md
     - Конфигурация сервисов: dev-guide/configuration.md
@@ -84,7 +81,6 @@ nav:
     - "VNC: сборка и проверка выпуска": dev-guide/vnc.md
     - "jobservice: конвейер развертывания": dev-guide/jobservice.md
     - CLI proxmox-compose: proxmox-compose/index.md
-    - Сопровождение документации: dev-guide/documentation.md
   - Известные ограничения: known-issues.md
 
 markdown_extensions:
