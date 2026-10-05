@@ -70,9 +70,9 @@ instance ToHttpApiData JobserviceLockType where
 
 instance FromHttpApiData JobserviceLockType where
   parseUrlPiece "any"      = pure AnyLock
-  parseUrlPiece "generic"  = pure AnyLock
-  parseUrlPiece "snapshot" = pure AnyLock
-  parseUrlPiece "power"    = pure AnyLock
+  parseUrlPiece "generic"  = pure GenericLock
+  parseUrlPiece "snapshot" = pure SnapshotLock
+  parseUrlPiece "power"    = pure PowerLock
   parseUrlPiece _          = Left "Invalid lock type"
 
 jobserviceLockKey :: JobserviceLockType -> Text -> Text
