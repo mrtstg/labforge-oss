@@ -68,7 +68,7 @@ cp docker-sample.env docker.env
 chmod 600 docker.env
 ```
 
-Измените значения в редакторе, не оставляя пароли из примера.
+Заполните домены и измените учётные данные согласно условиям ниже.
 Для паролей можно использовать `openssl rand -hex 24`: hex-строки совместимы
 с текущими скриптами командной оболочки и форматом файлов окружения. Файл читается и Compose, и Bash через
 `source`; не используйте пробелы вокруг `=`, команды оболочки или неэкранированные
@@ -80,12 +80,22 @@ chmod 600 docker.env
 | `FRONTEND_HOSTNAME` | `https://labforge.example.org`, без завершающего `/` |
 | `FRONTEND_DOMAIN` | `labforge.example.org`, без протокола и пути |
 | `KEYCLOAK_REALM` | Область Keycloak приложения; по умолчанию `ln2` |
-| `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD` | Отдельный администратор Keycloak в области Keycloak `master`; новый пароль |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD` | Учётные данные PostgreSQL, выбранные **до инициализации** `pgdata` |
+| `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD` | Администратор Keycloak в области Keycloak `master`; имя `admin` можно сохранить, пароль замените |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD` | Выберите **до инициализации** `pgdata`; в изолированной учебной установке можно оставить значения из образца |
 | `KC_DB_USERNAME`, `KC_DB_PASSWORD` | Те же значения, что `POSTGRES_USER`, `POSTGRES_PASSWORD` |
-| `RABBITMQ_DEFAULT_USER`, `RABBITMQ_DEFAULT_PASS` | Пользователь и пароль, создаваемые RabbitMQ при первом запуске |
+| `RABBITMQ_DEFAULT_USER`, `RABBITMQ_DEFAULT_PASS` | Значения из образца допустимы только после ограничения доступа к порту управления `15672`; иначе задайте новый пароль |
 | `RABBITMQ_USER`, `RABBITMQ_PASS` | Те же значения, что соответствующие `RABBITMQ_DEFAULT_*`, для клиентов брокера |
 | `GRAFANA_ADMIN_PASSWORD` | Новый пароль локального пользователя Grafana `admin` |
+
+!!! note "Менять все учётные данные необязательно"
+
+    PostgreSQL работает внутри Docker-сети без публикации порта: в доверенной
+    учебной установке можно сохранить `POSTGRES_USER`, `POSTGRES_PASSWORD`
+    и совпадающие `KC_DB_USERNAME`, `KC_DB_PASSWORD`. Для RabbitMQ это допустимо
+    только после ограничения доступа к опубликованному порту `15672` и проверки
+    из разрешённой и посторонней сетей. Пароли администраторов Keycloak и Grafana
+    замените до первого запуска. Полные условия и пары параметров описаны
+    в [справочнике учётных данных](../dev-guide/configuration.md#installation-credentials).
 
 Два DNS-имени должны указывать на сервер Labforge и работать из браузеров
 и контейнеров. Доступ к `auth.example.org:443` понадобится сервисам после
@@ -105,6 +115,11 @@ chmod 600 docker.env
 Keycloak, администратор Labforge и токены Proxmox — разные учётные записи.
 
 ## 3. Сертификаты и конфигурация nginx { #prepare-tls }
+
+Прикладные API и nginx обращаются к контейнерам по HTTP внутри Docker-сети;
+для этих соединений отдельные сертификаты не нужны. HTTPS используется
+для браузеров, запросов сервисов к Keycloak через nginx и соединений с PVE.
+См. [схему внутренних соединений](network-access.md#internal-connections).
 
 После выбора DNS-имён в `docker.env` выпустите сертификаты лабораторного CA:
 

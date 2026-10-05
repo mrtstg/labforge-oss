@@ -38,12 +38,22 @@ chmod 600 docker.env # опционально
 | `KC_HOSTNAME` | `https://auth.example.org`, без завершающего `/` |
 | `FRONTEND_HOSTNAME`, `FRONTEND_DOMAIN` | `https://labforge.example.org` и `labforge.example.org` |
 | `KEYCLOAK_REALM` | Область Keycloak приложения, по умолчанию `ln2` |
-| `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD` | Отдельная первоначальная учётная запись Keycloak `master`, новый пароль |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD` | Новые учётные данные PostgreSQL |
+| `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD` | Первоначальная учётная запись Keycloak `master`; имя `admin` можно сохранить, пароль замените |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD` | В изолированной учебной установке можно оставить значения из образца; условия ниже |
 | `KC_DB_USERNAME`, `KC_DB_PASSWORD` | Те же значения, что `POSTGRES_USER`, `POSTGRES_PASSWORD` |
-| `RABBITMQ_DEFAULT_USER`, `RABBITMQ_DEFAULT_PASS` | Пользователь и новый пароль брокера |
+| `RABBITMQ_DEFAULT_USER`, `RABBITMQ_DEFAULT_PASS` | Значения из образца допустимы только после ограничения доступа к порту управления `15672`; иначе задайте новый пароль |
 | `RABBITMQ_USER`, `RABBITMQ_PASS` | Те же значения, что соответствующие `RABBITMQ_DEFAULT_*` |
 | `GRAFANA_ADMIN_PASSWORD` | Новый пароль локального Grafana `admin` |
+
+!!! note "Менять все учётные данные необязательно"
+
+    PostgreSQL работает внутри Docker-сети без публикации порта: в доверенной
+    учебной установке можно сохранить `POSTGRES_USER`, `POSTGRES_PASSWORD`
+    и совпадающие `KC_DB_USERNAME`, `KC_DB_PASSWORD`. Для RabbitMQ это допустимо
+    только после ограничения доступа к опубликованному порту `15672` и проверки
+    из разрешённой и посторонней сетей. Пароли администраторов Keycloak и Grafana
+    замените до первого запуска. Полные условия и пары параметров описаны
+    в [справочнике учётных данных](../dev-guide/configuration.md#installation-credentials).
 
 Сохраните остальные внутренние адреса и имена БД из образца. Файл читается
 Bash и Compose: для паролей подходит `openssl rand -hex 24`, не вставляйте
@@ -51,6 +61,11 @@ Bash и Compose: для паролей подходит `openssl rand -hex 24`, 
 в PostgreSQL/RabbitMQ не меняются от редактирования окружения.
 
 ## 3. Домены и TLS
+
+Прикладные API и nginx обращаются к контейнерам по HTTP внутри Docker-сети;
+для этих соединений отдельные сертификаты не нужны. HTTPS используется
+для браузеров, запросов сервисов к Keycloak через nginx и соединений с PVE.
+См. [схему внутренних соединений](network-access.md#internal-connections).
 
 Подготовьте DNS для браузеров **и контейнеров**. Для внутреннего лабораторного
 CA выпустите сертификаты с SAN через существующую Make-цель:
