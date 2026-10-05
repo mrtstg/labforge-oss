@@ -112,7 +112,7 @@ deleteNode :: Text -> BearerWrapper -> AppT ()
 deleteNode nodeName token = do
   _ <- accessCheck token
   nodeExists <- runDB $ exists [ DeployNodeName ==. nodeName ]
-  if nodeExists then sendJSONError err404 (JSONError "notFound" "Node not found" Null) else do
+  if not nodeExists then sendJSONError err404 (JSONError "notFound" "Node not found" Null) else do
     runDB $ deleteWhere [ DeployNodeName ==. nodeName ]
     pure ()
 
