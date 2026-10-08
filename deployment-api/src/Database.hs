@@ -62,6 +62,7 @@ DeploymentTemplateData
   availableVMs [Text] sqltype=jsonb
   existingNetworks [ConfigNetwork] sqltype=jsonb
   snapshotPolicy DeploymentSnapshotPolicy sqltype=jsonb default='{"quota":0,"useAny":false,"deleteAny":false,"deleteOwned":false}'
+  checks [DeploymentCriterion] sqltype=jsonb default='[]'
   UniqueTitle
   deriving Show Eq
 DeploymentTemplateHide
@@ -78,6 +79,7 @@ DeploymentInstanceData
   logs [Text] sqltype=jsonb
   networkNamesMap (M.Map String String) sqltype=jsonb
   vmLinks (M.Map String String) sqltype=jsonb
+  results [DeploymentCriterionResult] sqltype=jsonb default='[]'
   deriving Show
 UsedVMID
   num Int
@@ -96,6 +98,20 @@ UsedBridges
   UniqueName
   deriving Show
 |]
+
+instance PersistField [DeploymentCriterionResult] where
+  toPersistValue = toPersistValueJSON
+  fromPersistValue = fromPersistValueJSON
+
+instance PersistFieldSql [DeploymentCriterionResult] where
+  sqlType _ = SqlOther "JSONB"
+
+instance PersistField [DeploymentCriterion] where
+  toPersistValue = toPersistValueJSON
+  fromPersistValue = fromPersistValueJSON
+
+instance PersistFieldSql [DeploymentCriterion] where
+  sqlType _ = SqlOther "JSONB"
 
 instance PersistField DeploymentSnapshotPolicy where
   toPersistValue = toPersistValueJSON

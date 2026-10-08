@@ -187,6 +187,7 @@ processTemplates templates hiddenGroups = map (\(e, g) -> DeploymentTemplate
   , templateAvaiableVMs=(deploymentTemplateDataAvailableVMs . entityVal) e
   , templateHiddenFor=map (deploymentTemplateHideGroup . entityVal) g
   , templateSnapshotPolicy=(deploymentTemplateDataSnapshotPolicy . entityVal) e
+  , templateCriterions=(deploymentTemplateDataChecks . entityVal) e
   }) (zip templates hiddenGroups)
 
 getUserOwnedDeployments :: Text -> Maybe Int -> BearerWrapper -> AppT (PagedResponse [DeploymentTemplate])
@@ -251,6 +252,7 @@ createDeploymentTemplate p@(DeploymentCreate { .. }) (BearerWrapper token) = do
             , deploymentTemplateDataExistingNetworks=reqNetworks
             , deploymentTemplateDataAvailableVMs=reqAvailableVMs
             , deploymentTemplateDataSnapshotPolicy=reqSnapshotPolicy
+            , deploymentTemplateDataChecks=reqCriterions
             })
           jobEnv <- asks $ getEnvFor JobserviceAPI
           _ <- withTokenVariable'' $ \t -> defaultRetryClientC jobEnv (insertJobserviceMessage' JobserviceUpdateUsedImages {} Nothing (BearerWrapper t))
@@ -277,6 +279,7 @@ getDeploymentTemplate tID (BearerWrapper token) = do
           , templateVMs = deploymentTemplateDataVms
           , templateHiddenFor = groups
           , templateSnapshotPolicy = deploymentTemplateDataSnapshotPolicy
+          , templateCriterions = deploymentTemplateDataChecks
           }
 
 deleteDeploymentTemplate :: Int -> BearerWrapper -> AppT ()
@@ -318,6 +321,7 @@ patchDeploymentTemplate tID p@(DeploymentCreate { .. }) (BearerWrapper token) = 
               , DeploymentTemplateDataAvailableVMs =. reqAvailableVMs
               , DeploymentTemplateDataExistingNetworks =. reqNetworks
               , DeploymentTemplateDataSnapshotPolicy =. reqSnapshotPolicy
+              , DeploymentTemplateDataChecks =. reqCriterions
               ]
             jobEnv <- asks $ getEnvFor JobserviceAPI
             _ <- withTokenVariable'' $ \t -> defaultRetryClientC jobEnv (insertJobserviceMessage' JobserviceUpdateUsedImages {} Nothing (BearerWrapper t))
@@ -650,7 +654,8 @@ patchDeploymentInstance dId patch (BearerWrapper token) = let
     [DeploymentInstanceDataDeployConfig =. patchInstanceDeployConfig | isJust patchInstanceDeployConfig] <>
     [DeploymentInstanceDataNetworkNamesMap =. fromJust patchInstanceNetworkMap | isJust patchInstanceNetworkMap] <>
     [DeploymentInstanceDataState =. fromJust patchInstanceState | isJust patchInstanceState] <>
-    [DeploymentInstanceDataVmLinks =. fromJust patchInstanceVMLinks | isJust patchInstanceVMLinks]
+    [DeploymentInstanceDataVmLinks =. fromJust patchInstanceVMLinks | isJust patchInstanceVMLinks] <>
+    [DeploymentInstanceDataResults =. fromJust patchInstanceCriterions | isJust patchInstanceCriterions]
   in do
   _ <- requireManyRealmRoles token [[deployInstanceAdmin]]
   let instanceKey = DeploymentInstanceDataKey dId
@@ -776,6 +781,7 @@ getDeploymentInstance instanceId (BearerWrapper token) = do
               , instanceDeployConfig=if deploymentOwnership /= TemplateOwner then Nothing else deploymentInstanceDataDeployConfig
               , instanceVMPower = M.empty
               , instanceNetworkMap=if deploymentOwnership /= TemplateOwner then Nothing else Just deploymentInstanceDataNetworkNamesMap
+              , instanceCriterions=deploymentInstanceDataResults
               }
             case deploymentInstanceDataDeployConfig of
               Nothing -> pure base

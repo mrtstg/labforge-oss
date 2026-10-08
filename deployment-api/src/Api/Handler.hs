@@ -175,6 +175,7 @@ createMissingDeployments tID tIDnum groupKey authorID = helper [] where
         , deploymentInstanceDataNetworkNamesMap=M.empty
         , deploymentInstanceDataLogs=[]
         , deploymentInstanceDataDeployConfig=Nothing
+        , deploymentInstanceDataResults=[]
         }
       _ <- runDB $ insertKey (DeploymentInstanceDataKey key) instanceEntity
       helper (key:acc) users
