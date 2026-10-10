@@ -221,7 +221,10 @@ tasksPage pageN t = do
                   $if jobserviceTaskStatus == "queued"
                     <i> В очереди
                   $else
-                    #{ jobserviceTaskStatus }
+                    $if jobserviceTaskStatus == "cancelled"
+                      <i> Завершена по тайм-ауту неактивности
+                    $else
+                      #{ jobserviceTaskStatus }
               <td> #{prettifyTaskLifetime $ ts - jobserviceTaskStatusTimestamp} (#{ prettifyTaskLifetime $ ts - jobserviceTaskTimestamp })
               <td> #{ checkAuthor jobserviceTaskMeta }
               <td> #{ checkUser jobserviceTaskMeta }
