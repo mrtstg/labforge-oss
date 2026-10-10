@@ -520,13 +520,16 @@ executeTransactionAction (WriteFile vmName fileReq') = do
       case findQEMUResourceById vmid vms of
         (Just (QEMUResource { .. })) -> do
           $(logInfo) "Checking is agent is present and running"
-          (ProxmoxResponse { proxmoxData = agentInfo }) <- defaultRetryClient' transactionProxmoxState (getAgentInfo resourceNode vmid) >>= defaultClientErrorWrapper
-          case agentInfo of
-            Nothing -> $(logWarn) $ "QEMU agent is not running on server"
-            (Just _) -> do
-              -- TODO: check enabled commands
-              _ <- defaultRetryClient' transactionProxmoxState (postAgentFile resourceNode resourceVMID fileReq) >>= defaultClientErrorWrapper
-              pure ()
+          agentInfo' <- defaultRetryClient' transactionProxmoxState (getAgentInfo resourceNode vmid)
+          case agentInfo' of
+            (Left e) -> $(logError) $ T.pack $ vmName <> " agent check error: " <> show e
+            (Right (ProxmoxResponse { proxmoxData = agentInfo })) -> do
+              case agentInfo of
+                Nothing -> $(logWarn) $ "QEMU agent is not running on server"
+                (Just _) -> do
+                  -- TODO: check enabled commands
+                  _ <- defaultRetryClient' transactionProxmoxState (postAgentFile resourceNode resourceVMID fileReq) >>= defaultClientErrorWrapper
+                  pure ()
         _anyOther -> $(logWarn) $ T.pack $ "VM with VMID " <> show vmid <> " not found."
 executeTransactionAction (ExecuteCommand vmName TransactionCommand {commandStdin=commandStdin, commandId=commandId', commandArgs=commandArgs}) = do
   (TransactionState { transactionDeployConfig = deployConfig,.. }) <- get
@@ -547,24 +550,27 @@ executeTransactionAction (ExecuteCommand vmName TransactionCommand {commandStdin
               case findQEMUResourceById vmid vms of
                 (Just (QEMUResource { .. })) -> do
                   $(logInfo) "Checking is agent is present and running"
-                  (ProxmoxResponse { proxmoxData = agentInfo }) <- defaultRetryClient' transactionProxmoxState (getAgentInfo resourceNode vmid) >>= defaultClientErrorWrapper
-                  case agentInfo of
-                    Nothing -> $(logWarn) $ "QEMU agent is not running on server"
-                    (Just _) -> do
-                      -- TODO: check enabled commands
-                      let command = (if null joinedEnv then [] else envPath:joinedEnv) ++ commandArgs
-                      $(logInfo) $ T.pack $ "Running command " <> show command
-                      let req = ProxmoxExecRequest {execInputData=if null commandStdin then Nothing else Just commandStdin, execCommand=command}
-                      (ProxmoxResponse { proxmoxData = (ProxmoxPIDWrapper pid) }) <- defaultRetryClient' transactionProxmoxState (postAgentExec resourceNode resourceVMID req) >>= defaultClientErrorWrapper
-                      case commandId' of
-                        Nothing -> pure ()
-                        (Just commandId) -> do
-                          r <- defaultRetryClient' transactionProxmoxState (waitAgentExec resourceNode resourceVMID pid 30_000_000) >>= defaultClientErrorWrapper
-                          case r of
-                            (Left e) -> $(logError) $ "Command result retrieve error: " <> T.pack e
-                            (Right res) -> do
-                              oldState <- transactionDataGetF
-                              transactionDataSetF (oldState { transactionCommandResults = M.insert commandId res (transactionCommandResults oldState) })
+                  agentInfo' <- defaultRetryClient' transactionProxmoxState (getAgentInfo resourceNode vmid)
+                  case agentInfo' of
+                    (Left e) -> $(logError) $ T.pack $ vmName <> " agent check error: " <> show e
+                    (Right (ProxmoxResponse { proxmoxData = agentInfo })) -> do
+                      case agentInfo of
+                        Nothing -> $(logWarn) $ "QEMU agent is not running on server"
+                        (Just _) -> do
+                          -- TODO: check enabled commands
+                          let command = (if null joinedEnv then [] else envPath:joinedEnv) ++ commandArgs
+                          $(logInfo) $ T.pack $ "Running command " <> show command
+                          let req = ProxmoxExecRequest {execInputData=if null commandStdin then Nothing else Just commandStdin, execCommand=command}
+                          (ProxmoxResponse { proxmoxData = (ProxmoxPIDWrapper pid) }) <- defaultRetryClient' transactionProxmoxState (postAgentExec resourceNode resourceVMID req) >>= defaultClientErrorWrapper
+                          case commandId' of
+                            Nothing -> pure ()
+                            (Just commandId) -> do
+                              r <- defaultRetryClient' transactionProxmoxState (waitAgentExec resourceNode resourceVMID pid 30_000_000) >>= defaultClientErrorWrapper
+                              case r of
+                                (Left e) -> $(logError) $ "Command result retrieve error: " <> T.pack e
+                                (Right res) -> do
+                                  oldState <- transactionDataGetF
+                                  transactionDataSetF (oldState { transactionCommandResults = M.insert commandId res (transactionCommandResults oldState) })
                 _anyOther -> $(logWarn) $ T.pack $ "VM with VMID " <> show vmid <> " not found."
     _rawVM -> $(logError) "Raw VM is not supported type"
 executeTransactionAction (ConfigureVM vmName vmConfig) = do
@@ -700,11 +706,12 @@ executeTransactionAction _ = do
   $(logInfo) "This stage is not supported now."
   pure ()
 
-executeTransaction :: StatefulTransactionT TransactionState
+executeTransaction :: StatefulTransactionT TransactionData
 executeTransaction = do
   (TransactionState { .. }) <- get
   case transactionActions of
-    [] -> get
+    [] -> do
+      transactionDataGetF
     (action:stages) -> do
       $(logInfo) $ T.pack $ "Executing stage " <> show action
       () <- executeTransactionAction action

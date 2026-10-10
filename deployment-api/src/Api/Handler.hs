@@ -34,7 +34,7 @@ import           Data.Text                    (Text, pack, unpack)
 import qualified Data.Text                    as T
 import           Database
 import           Database.Persist
-import           Database.Persist.Postgresql  (fromSqlKey)
+import           Database.Persist.Postgresql
 import           Deployment.Models.Deployment
 import qualified Jobservice.Client            as J
 import           Jobservice.Models
@@ -156,6 +156,29 @@ handleTask _ (GroupPower tID groupName powerOn mask) = do
         ] []
       jobserviceEnv <- asks $ getEnvFor JobserviceAPI
       mapM_ (\(Entity (DeploymentInstanceDataKey t) (DeploymentInstanceData { .. })) -> withTokenVariable $ \token -> defaultRetryClient jobserviceEnv $ J.insertJobserviceMessage' (JobservicePower powerOn mask) (Just JobserviceMessageMeta {targetUserId=Just deploymentInstanceDataOwnerId, actionGroup=Nothing, authorId=Nothing, deploymentId=t, templateId=(fromIntegral . fromSqlKey) deploymentInstanceDataParent}) (BearerWrapper token)) existingDeployments
+handleTask _ (GroupCheck tID groupName authorID) = do
+  t <- runDB $ get (toSqlKey . fromIntegral $ tID)
+  case t of
+    Nothing -> pure ()
+    Just (DeploymentTemplateData { .. }) -> do
+      if null deploymentTemplateDataChecks then pure () else do
+        authEnv <- asks $ getEnvFor AuthService
+        groupMembersResp <- withTokenVariable' $ \t -> runClientApp authEnv $ getAllGroupMembers groupName (BearerWrapper t)
+        case groupMembersResp of
+          (Left e) -> $(logError) $ "Group members request error: " <> (pack . show) e
+          (Right users) -> do
+            let usersId = map userID users
+            existingDeployments <- runDB $ selectList [
+              DeploymentInstanceDataOwnerId <-. usersId,
+              DeploymentInstanceDataParent ==. DeploymentTemplateDataKey (fromIntegral tID),
+              DeploymentInstanceDataState !=. Created,
+              DeploymentInstanceDataState !=. Destroying,
+              DeploymentInstanceDataState !=. Deploying,
+              DeploymentInstanceDataDeployConfig !=. Nothing
+              ] []
+            jobserviceEnv <- asks $ getEnvFor JobserviceAPI
+            mapM_ (\(Entity (DeploymentInstanceDataKey t) (DeploymentInstanceData { .. })) -> withTokenVariable $ \token -> defaultRetryClient jobserviceEnv $ J.insertJobserviceMessage' JobserviceRunChecks (Just JobserviceMessageMeta {targetUserId=Just deploymentInstanceDataOwnerId, actionGroup=Nothing, authorId=authorID, deploymentId=t, templateId=(fromIntegral . fromSqlKey) deploymentInstanceDataParent}) (BearerWrapper token)) existingDeployments
+        pure ()
 handleTask _ r = do
   $(logInfo) $ (pack . show) r
   pure ()

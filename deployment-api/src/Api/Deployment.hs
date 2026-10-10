@@ -221,8 +221,8 @@ getPagedDeploymentTemplates pageN (BearerWrapper token) = do
     , responseTotal=templatesTotal
     }
 
-isNetworksDeclared :: DeploymentCreate -> Either ([String], [String]) ()
-isNetworksDeclared (DeploymentCreate { .. }) = do
+isNetworksDeclared :: [ConfigNetwork] -> [ConfigVM] -> Either ([String], [String]) ()
+isNetworksDeclared reqNetworks reqVMs = do
   let declaredNets = map configNetworkName reqNetworks
   let vmNets = nub $ foldMap (map configVMNetworkName . fromMaybe [] . configVMNetworks) reqVMs
   case (filter (`notElem` declaredNets) vmNets, filter (`notElem` vmNets) declaredNets) of
@@ -241,7 +241,7 @@ createDeploymentTemplate p@(DeploymentCreate { .. }) (BearerWrapper token) = do
   if isNothing tokenUUID then sendJSONError err401 (JSONError "invalidToken" "Token has no UUID" Null) else do
     titleTaken <- runDB $ exists [ DeploymentTemplateDataTitle ==. reqTitle ]
     if titleTaken then sendJSONError err400 (JSONError "titleTaken" "Title is not unique" (object [ "message" .= String "Название шаблона занято" ])) else do
-      case isNetworksDeclared p of
+      case isNetworksDeclared reqNetworks reqVMs of
         (Left e) -> sendJSONError err400 (createNetworkDeclareError e)
         (Right _) -> do
           _ <- runDB $ insert
@@ -301,8 +301,17 @@ deleteDeploymentTemplate tID (BearerWrapper token) = do
           _ <- withTokenVariable'' $ \t -> defaultRetryClientC jobEnv (insertJobserviceMessage' JobserviceUpdateUsedImages {} Nothing (BearerWrapper t))
           pure ()
 
-patchDeploymentTemplate :: Int -> DeploymentCreate -> BearerWrapper -> AppT ()
-patchDeploymentTemplate tID p@(DeploymentCreate { .. }) (BearerWrapper token) = do
+patchDeploymentTemplate :: Int -> DeploymentTemplatePatch -> BearerWrapper -> AppT ()
+patchDeploymentTemplate tID p@(DeploymentTemplatePatch { .. }) (BearerWrapper token) = let
+  generatePatch :: DeploymentTemplatePatch -> [Update DeploymentTemplateData]
+  generatePatch (DeploymentTemplatePatch { .. }) =
+    [ DeploymentTemplateDataTitle =. fromJust patchTemplateTitle | isJust patchTemplateTitle ] <>
+    [ DeploymentTemplateDataVms =. fromJust patchTemplateVMs | isJust patchTemplateVMs ] <>
+    [ DeploymentTemplateDataAvailableVMs =. fromJust patchTemplateAvailableVMs | isJust patchTemplateAvailableVMs ] <>
+    [ DeploymentTemplateDataExistingNetworks =. fromJust patchTemplateNetworks | isJust patchTemplateNetworks ] <>
+    [ DeploymentTemplateDataSnapshotPolicy =. fromJust patchTemplateSnapshotPolicy | isJust patchTemplateSnapshotPolicy ] <>
+    [ DeploymentTemplateDataChecks =. fromJust patchTemplateCriterions | isJust patchTemplateCriterions ]
+  in do
   t <- requireToken token
   let instanceKey = DeploymentTemplateDataKey . fromIntegral $ tID
   template' <- runDB $ exists [DeploymentTemplateDataId ==. instanceKey ]
@@ -310,22 +319,17 @@ patchDeploymentTemplate tID p@(DeploymentCreate { .. }) (BearerWrapper token) = 
     isOwner <- isDeploymentTemplateOwner t instanceKey
     if not isOwner then sendJSONError err403 (JSONError "notOwner" "You're not owner of template!" Null)
     else do
-      titleTaken <- runDB $ exists [ DeploymentTemplateDataTitle ==. reqTitle, DeploymentTemplateDataId !=. instanceKey ]
-      if titleTaken then sendJSONError err400 (JSONError "titleTaken" "Title is not unique" (object [ "message" .= String "Название шаблона занято" ])) else do
-        case isNetworksDeclared p of
-          (Left e) -> sendJSONError err400 (createNetworkDeclareError e)
-          (Right _) -> do
-            runDB $ updateWhere [ DeploymentTemplateDataId ==. instanceKey ]
-              [ DeploymentTemplateDataTitle =. reqTitle
-              , DeploymentTemplateDataVms =. reqVMs
-              , DeploymentTemplateDataAvailableVMs =. reqAvailableVMs
-              , DeploymentTemplateDataExistingNetworks =. reqNetworks
-              , DeploymentTemplateDataSnapshotPolicy =. reqSnapshotPolicy
-              , DeploymentTemplateDataChecks =. reqCriterions
-              ]
-            jobEnv <- asks $ getEnvFor JobserviceAPI
-            _ <- withTokenVariable'' $ \t -> defaultRetryClientC jobEnv (insertJobserviceMessage' JobserviceUpdateUsedImages {} Nothing (BearerWrapper t))
-            pure ()
+      when (isJust patchTemplateTitle) $ do
+        titleTaken <- runDB $ exists [ DeploymentTemplateDataTitle ==. fromJust patchTemplateTitle, DeploymentTemplateDataId !=. instanceKey ]
+        when titleTaken $ sendJSONError err400 (JSONError "titleTaken" "Title is not unique" (object [ "message" .= String "Название шаблона занято" ]))
+      case isNetworksDeclared (fromMaybe [] patchTemplateNetworks) (fromMaybe [] patchTemplateVMs) of
+        (Left e) -> sendJSONError err400 (createNetworkDeclareError e)
+        (Right _) -> do
+          let patch = generatePatch p
+          runDB $ updateWhere [ DeploymentTemplateDataId ==. instanceKey ] patch
+          jobEnv <- asks $ getEnvFor JobserviceAPI
+          _ <- withTokenVariable'' $ \t -> defaultRetryClientC jobEnv (insertJobserviceMessage' JobserviceUpdateUsedImages {} Nothing (BearerWrapper t))
+          pure ()
 
 requestDeploymentVMID :: Text -> Text -> Maybe Int -> BearerWrapper -> AppT [Int]
 requestDeploymentVMID _ _ Nothing (BearerWrapper token) = do
@@ -484,6 +488,29 @@ requestDeploymentDisplay _ _ _ (BearerWrapper token) = do
 --        case allocRes of
 --          Nothing -> sendJSONError err400 (JSONError "allocationFailure" "Failed to allocate displays" Null)
 --          (Just displays) -> pure displays
+
+callGroupCheck :: Int -> Maybe Text -> BearerWrapper -> AppT ()
+callGroupCheck tID groupName (BearerWrapper token) = do
+  ~t@(ActiveToken { .. }) <- requireToken token
+  case groupName of
+    Nothing -> sendJSONError err400 (JSONError "badRequest" "Group name is not set" Null)
+    (Just "") -> sendJSONError err400 (JSONError "badRequest" "Group name is not set" Null)
+    (Just group) -> do
+      let templateKey = DeploymentTemplateDataKey . fromIntegral $ tID
+      template' <- runDB $ exists [ DeploymentTemplateDataId ==. templateKey ]
+      if not template' then sendJSONError err404 (JSONError "notFound" "Template not found" Null) else do
+        isOwner <- isDeploymentTemplateOperator t templateKey
+        if not isOwner then sendJSONError err403 (JSONError "notOwner" "You're not administrator of template!" Null)
+        else do
+          Config { .. } <- ask
+          r <- withTokenVariable' $ \t -> do
+            defaultRetryClientC authEnv (getPagedGroupMembers group (BearerWrapper t) Nothing)
+          case r of
+            (Left _)  -> sendJSONError err400 (JSONError "badRequest" "Cant get group members" Null)
+            (Right _) -> do
+              $(logInfo) $ "Sending group check of template " <> (T.pack . show) tID <> " for group " <> group
+              putTask tasksPool (GroupCheck tID group tokenUUID)
+              pure ()
 
 callGroupDeployment :: Int -> Maybe Text -> BearerWrapper -> AppT ()
 callGroupDeployment tID groupName (BearerWrapper token) = do
@@ -1138,3 +1165,4 @@ deploymentServer = getPagedTemplates
   :<|> listVMPortSnapshots
   :<|> rollbackVMPort
   :<|> getUserOwnedDeployments
+  :<|> callGroupCheck

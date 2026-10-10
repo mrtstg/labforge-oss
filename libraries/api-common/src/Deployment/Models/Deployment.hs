@@ -11,6 +11,7 @@ module Deployment.Models.Deployment
   , DeploymentSnapshotPolicy(..)
   , DeploymentCriterion(..)
   , DeploymentCriterionResult(..)
+  , DeploymentTemplatePatch(..)
   ) where
 
 import           Control.Applicative
@@ -20,27 +21,29 @@ import           Data.Text
 import           Proxmox.Deploy.Models.Config
 import           Proxmox.Deploy.Models.Config.Network
 import           Proxmox.Deploy.Models.Config.VM
+import           Proxmox.Models.Agent
 
 data DeploymentCriterionResult = DeploymentCriterionResult
-  { deploymentCriterionResultCode :: !Int
+  { deploymentCriterionResult     :: !ProxmoxExecResponse
   , deploymentCriterionResultName :: !Text
   } deriving (Show, Eq, Ord)
 
 instance ToJSON DeploymentCriterionResult where
   toJSON (DeploymentCriterionResult { .. }) = object
     [ "name" .= deploymentCriterionResultName
-    , "code" .= deploymentCriterionResultCode
+    , "result" .= deploymentCriterionResult
     ]
 
 instance FromJSON DeploymentCriterionResult where
   parseJSON = withObject "DeploymentCriterionResult" $ \v -> DeploymentCriterionResult
-    <$> v .: "code"
+    <$> v .: "result"
     <*> v .: "name"
 
 data DeploymentCriterion = DeploymentCriterion
   { deploymentCriterionName    :: !Text
   , deploymentCriterionScript  :: !Text
   , deploymentCriterionRunPath :: !Text
+  , deploymentCriterionRunOn   :: !Text
   } deriving (Show, Eq, Ord)
 
 instance ToJSON DeploymentCriterion where
@@ -48,6 +51,7 @@ instance ToJSON DeploymentCriterion where
     [ "name" .= deploymentCriterionName
     , "script" .= deploymentCriterionScript
     , "shell" .= deploymentCriterionRunPath
+    , "runOn" .= deploymentCriterionRunOn
     ]
 
 instance FromJSON DeploymentCriterion where
@@ -55,6 +59,7 @@ instance FromJSON DeploymentCriterion where
     <$> v .: "name"
     <*> v .: "script"
     <*> v .:? "shell" .!= "bash"
+    <*> v .: "runOn"
 
 newtype PowerState = PowerState Bool deriving (Show, Eq)
 
@@ -69,7 +74,7 @@ data DeploymentSnapshotPolicy = DeploymentSnapshotPolicy
   , deploymentSnapshotDeleteOwned :: !Bool
   , deploymentSnapshotUseAny      :: !Bool
   , deploymentSnapshotDeleteAny   :: !Bool
-  } deriving (Show, Eq)
+  } deriving (Show, Eq, Ord)
 
 instance ToJSON DeploymentSnapshotPolicy where
   toJSON (DeploymentSnapshotPolicy { .. }) = object
@@ -85,6 +90,34 @@ instance FromJSON DeploymentSnapshotPolicy where
     <*> v .:? "deleteOwned" .!= True
     <*> v .: "useAny"
     <*> v .: "deleteAny"
+
+data DeploymentTemplatePatch = DeploymentTemplatePatch
+  { patchTemplateTitle          :: !(Maybe Text)
+  , patchTemplateVMs            :: !(Maybe [ConfigVM])
+  , patchTemplateAvailableVMs   :: !(Maybe [Text])
+  , patchTemplateNetworks       :: !(Maybe [ConfigNetwork])
+  , patchTemplateSnapshotPolicy :: !(Maybe DeploymentSnapshotPolicy)
+  , patchTemplateCriterions     :: !(Maybe [DeploymentCriterion])
+  } deriving (Show, Eq, Ord)
+
+instance FromJSON DeploymentTemplatePatch where
+  parseJSON = withObject "DeploymentTemplatePatch" $ \v -> DeploymentTemplatePatch
+    <$> v .:? "title"
+    <*> v .:? "vms"
+    <*> v .:? "availableVMs"
+    <*> (v .:? "existingNetworks" <|> v .:? "networks")
+    <*> v .:? "snapshot"
+    <*> v .:? "criterions"
+
+instance ToJSON DeploymentTemplatePatch where
+  toJSON (DeploymentTemplatePatch { .. }) = object
+    [ "title" .= patchTemplateTitle
+    , "vms" .= patchTemplateVMs
+    , "availableVMs" .= patchTemplateAvailableVMs
+    , "networks" .= patchTemplateNetworks
+    , "snapshot" .= patchTemplateSnapshotPolicy
+    , "criterions" .= patchTemplateCriterions
+    ]
 
 data DeploymentCreate = DeploymentCreate
   { reqTitle          :: !Text

@@ -39,6 +39,7 @@ import           Data.Maybe
 import           Data.Text                     (Text, pack)
 import qualified Data.Text                     as T
 import           Handler.AllocateNode
+import           Handler.Checks
 import           Handler.Deployment
 import           Handler.ImageUsage
 import           Handler.Power
@@ -191,6 +192,10 @@ f deploymentsC (msg, env) = do
       genericFormattedLock env msg (jobserviceLockKey SnapshotLock deploymentId) False $ do
         cfg <- ask
         raceTask env taskKey cfg $ jobserviceRollback m snapName mask
+    (Right (JobserviceTask taskKey (Just m@(JobserviceMessageMeta { .. })) (JobserviceRunChecks {}))) -> do
+      genericFormattedLock env msg (jobserviceLockKey CheckLock deploymentId) False $ do
+        cfg <- ask
+        raceTask env taskKey cfg $ jobserviceRunChecks m
     (Right t) -> do
       $(logError) $ T.pack $ "Invalid task format: " <> show t
       liftIO $ ackEnv env

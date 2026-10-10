@@ -83,7 +83,7 @@ unpackError (Left tokenError) handler          = handler tokenError
 unpackError (Right (Left clientError)) handler = handler . show $ clientError
 unpackError (Right (Right res)) _              = (pure . pure) res
 
-deployTransaction :: [TransactionStage] -> Text -> DeployConfig -> AppT (Maybe TransactionState)
+deployTransaction :: [TransactionStage] -> Text -> DeployConfig -> AppT (Maybe (TransactionData, TransactionState))
 deployTransaction stages deploymentKey deployConfig@(DeployConfig { deployParameters = DeployParams {deployUrl=deployUrl, deployNodeName=nodeName} }) = do
   cfg <- ask
   parseRes <- liftIO $ tryParseUrl (T.unpack deployUrl)
@@ -119,8 +119,8 @@ deployTransaction stages deploymentKey deployConfig@(DeployConfig { deployParame
                 (Left e) -> do
                   $(logError) $ "Failed to run transaction: " <> (T.pack . show) e
                   pure Nothing
-                (Right (_, finalState)) -> do
-                  pure (Just finalState)
+                (Right r) -> do
+                  pure (Just r)
 
 sendLogRequest :: Text -> Config -> Loc -> LogSource -> LogLevel -> LogStr -> IO ()
 sendLogRequest deploymentId cfg loc src lvl msg = appTIO f cfg where
@@ -140,7 +140,7 @@ setDeploymentInstanceStatus (JobserviceMessageMeta { deploymentId = dId, Jobserv
   deploymentEnv <- asks $ getEnvFor DeploymentService
   res <- withTokenVariable $ \token -> do
     defaultRetryClient deploymentEnv (patchDeploymentInstance dId
-      (DeploymentPatch {patchInstanceVMLinks=Nothing, patchInstanceState=Just status, patchInstanceNetworkMap=Nothing, patchInstanceDeployConfig=Nothing}) (BearerWrapper token))
+      (DeploymentPatch {patchInstanceVMLinks=Nothing, patchInstanceState=Just status, patchInstanceNetworkMap=Nothing, patchInstanceDeployConfig=Nothing, patchInstanceCriterions=Nothing}) (BearerWrapper token))
   case res of
     (Left tokenError)          -> pure $ Left tokenError
     (Right (Left clientError)) -> (pure . Left . show) clientError

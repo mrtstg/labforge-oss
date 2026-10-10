@@ -1,6 +1,6 @@
 cabal-version: 2.2
 
--- This file has been generated from package.yaml by hpack version 0.38.1.
+-- This file has been generated from package.yaml by hpack version 0.39.6.
 --
 -- see: https://github.com/sol/hpack
 
@@ -30,6 +30,7 @@ library
       App.Types
       Config
       Handler.AllocateNode
+      Handler.Checks
       Handler.Deployment
       Handler.ImageUsage
       Handler.Power
