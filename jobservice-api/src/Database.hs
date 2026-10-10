@@ -78,3 +78,24 @@ runDB :: (MonadReader Config m, MonadIO m) => SqlPersistT IO b -> m b
 runDB query = do
   pool <- asks configDBPool
   liftIO $ runSqlPool query pool
+
+-- Queued tasks have no worker heartbeat yet and must survive consumer outages.
+cleanupTasks :: MonadIO m => Int -> Int -> SqlPersistT m ()
+cleanupTasks timeout now = do
+  updateWhere [ TaskDataStatus ==. "running", TaskDataLastUpdate <=. now - timeout ]
+    [ TaskDataStatus =. "cancelled", TaskDataLastStatusChange =. now, TaskDataLastUpdate =. now ]
+  deleteWhere [ TaskDataStatus <-. ["completed", "failed", "cancelled"], TaskDataLastUpdate <=. now - 600 ]
+
+-- A concurrent cancellation or finalization must never be overwritten by a late worker.
+setTaskStatusDB :: MonadIO m => Int -> Text -> Text -> SqlPersistT m ()
+setTaskStatusDB now taskId status = updateWhere
+  [ TaskDataId ==. TaskDataKey taskId, TaskDataStatus <-. ["queued", "running"] ]
+  [ TaskDataStatus =. status, TaskDataLastUpdate =. now, TaskDataLastStatusChange =. now ]
+
+touchTaskDB :: MonadIO m => Int -> Text -> SqlPersistT m ()
+touchTaskDB now taskId = updateWhere
+  [ TaskDataId ==. TaskDataKey taskId, TaskDataStatus <-. ["queued", "running"] ]
+  [ TaskDataLastUpdate =. now ]
+
+hasTaskConflict :: MonadIO m => Text -> SqlPersistT m Bool
+hasTaskConflict key = exists [ TaskDataConfictKey ==. Just key, TaskDataStatus <-. ["queued", "running"] ]

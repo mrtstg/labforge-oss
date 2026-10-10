@@ -107,14 +107,14 @@ isTaskReachedStatus taskId status (BearerWrapper token) = do
     Nothing                                      -> pure True
     (Just (TaskData { taskDataStatus=status' })) -> do
       ts <- getUnixIntTime
-      runDB $ updateWhere [ TaskDataId ==. TaskDataKey taskId ] [ TaskDataLastUpdate =. ts ]
+      runDB $ touchTaskDB ts taskId
       pure $ status == status'
 
 setTaskStatus :: Text -> Text -> BearerWrapper -> AppT ()
 setTaskStatus taskId status (BearerWrapper token) = do
   _ <- requireRealmRoles token ["jobservice-send"]
   ts <- getUnixIntTime
-  runDB $ updateWhere [ TaskDataId ==. TaskDataKey taskId ] [ TaskDataStatus =. status, TaskDataLastUpdate =. ts, TaskDataLastStatusChange =. ts ]
+  runDB $ setTaskStatusDB ts taskId status
 
 getTask :: Text -> BearerWrapper -> AppT JobserviceTaskData
 getTask taskId (BearerWrapper token) = do
@@ -156,7 +156,7 @@ sendMessage :: JobserviceTask -> BearerWrapper -> AppT JobserviceTaskResponse
 sendMessage (JobserviceTask conflictKey meta msg') (BearerWrapper token) = do
   _ <- requireRealmRoles token ["jobservice-send"]
 
-  keyTaken <- maybe (pure False) (\v -> runDB $ exists [ TaskDataConfictKey ==. Just v ]) conflictKey
+  keyTaken <- maybe (pure False) (\v -> runDB $ hasTaskConflict v) conflictKey
   if keyTaken then sendJSONError (err400 { errHTTPCode = 429 }) (JSONError "taskConflict" "Conflict key is taken" (object ["message" .= String "Подобная задача уже находится в очереди или выполняется"])) else do
     taskKey <- liftIO nextRandom <&> (T.pack . show)
     ts <- getUnixIntTime

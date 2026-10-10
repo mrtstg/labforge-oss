@@ -56,9 +56,7 @@ dropHangedTasks :: Int -> Config -> IO ()
 dropHangedTasks timeout cfg = forever $ do
   _ <- flip appTIO cfg $ do
     ts <- getUnixIntTime
-    let borderLifetime = ts - timeout
-    runDB $ deleteWhere [ TaskDataStatus ==. "running", TaskDataLastUpdate <=. borderLifetime ]
-    runDB $ deleteWhere [ TaskDataStatus !=. "running", TaskDataLastUpdate <=. ts - 600 ]
+    runDB $ cleanupTasks timeout ts
   threadDelay 5_000_000
 
 f :: Config -> IO ()
