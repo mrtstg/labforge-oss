@@ -23,6 +23,7 @@ module Handler.Snapshot
 import           Api.Keycloak.Models
 import           Api.Keycloak.Token
 import           Api.Retry
+import           Control.Exception (throwIO)
 import           Config
 import           Control.Monad.Logger
 import           Control.Monad.Reader
@@ -41,8 +42,7 @@ import           Service.Environment
 defaultErrorFallback :: JobserviceMessageMeta -> String -> AppT (Maybe a)
 defaultErrorFallback m@(JobserviceMessageMeta { .. }) err = do
   $(logError) $ "[" <> deploymentId <> "]" <> T.pack err
-  _ <- setDeploymentInstanceStatus m Failed
-  pure Nothing
+  liftIO $ throwIO $ userError err
 
 jobserviceRollback :: JobserviceMessageMeta -> Text -> Text -> AppT ()
 jobserviceRollback m@(JobserviceMessageMeta { .. }) snapName mask = do
@@ -58,13 +58,12 @@ jobserviceRollback m@(JobserviceMessageMeta { .. }) snapName mask = do
         Nothing -> do
           $(logError) $ "Deployment config is not set!"
           -- logInstance "Deployment config is not set!"
-          _ <- setDeploymentInstanceStatus m Failed
-          pure ()
+          liftIO $ throwIO $ userError "Deployment config is not set"
         (Just deployConfig@(DeployConfig { deployVMs = vms })) -> do
           let vmNames = map (T.pack . configVMName) vms
           let filterF = createMaskFunction vmNames mask
-          _ <- deployTransaction (map (`VMRollbacked` T.unpack snapName) (filter filterF vms)) deploymentId deployConfig
-          pure ()
+          success <- deployTransaction (map (`VMRollbacked` T.unpack snapName) (filter filterF vms)) deploymentId deployConfig
+          unless success $ liftIO $ throwIO $ userError "Snapshot/rollback transaction failed"
 
 jobserviceSnapshot :: JobserviceMessageMeta -> Text -> Bool -> Text -> Text -> AppT ()
 jobserviceSnapshot m@(JobserviceMessageMeta { .. }) snapName delete mask comment = do
@@ -79,11 +78,10 @@ jobserviceSnapshot m@(JobserviceMessageMeta { .. }) snapName delete mask comment
       case instanceDeployConfig of
         Nothing -> do
           $(logError) $ "Deployment config is not set!"
-          _ <- setDeploymentInstanceStatus m Failed
-          pure ()
+          liftIO $ throwIO $ userError "Deployment config is not set"
         (Just deployConfig@(DeployConfig { deployVMs = vms })) -> do
           let vmNames = map (T.pack . configVMName) vms
           let filterF = createMaskFunction vmNames mask
           -- TODO: statefullness control
-          _ <- deployTransaction (map ((\x -> if delete then flip SnapshotNotExists x else flip SnapshotExists x) (ProxmoxSnapshotCreate {snapshotCreateStateful=Just False, snapshotCreateName=snapName, snapshotCreateDesc=Just comment})) (filter filterF vms)) deploymentId deployConfig
-          pure ()
+          success <- deployTransaction (map ((\x -> if delete then flip SnapshotNotExists x else flip SnapshotExists x) (ProxmoxSnapshotCreate {snapshotCreateStateful=Just False, snapshotCreateName=snapName, snapshotCreateDesc=Just comment})) (filter filterF vms)) deploymentId deployConfig
+          unless success $ liftIO $ throwIO $ userError "Snapshot/rollback transaction failed"

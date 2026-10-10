@@ -58,6 +58,7 @@ import           Proxmox.Models
 import           Proxmox.Models.Snapshot
 import           Proxmox.Models.Storage
 import           Proxmox.Schema
+import           Network.HTTP.Types.Status (status404)
 import           Servant.Client
 import           Service.Environment
 import           Utils.Time
@@ -156,9 +157,12 @@ setDeploymentInstanceStatus :: JobserviceMessageMeta -> DeploymentStatus -> AppT
 setDeploymentInstanceStatus (JobserviceMessageMeta { deploymentId = dId, Jobservice.Models.templateId = tId, .. }) status = do
   deploymentEnv <- asks $ getEnvFor DeploymentService
   res <- withTokenVariable $ \token -> do
-    defaultRetryClient deploymentEnv (patchDeploymentInstance dId
+    let retry = if status == Failed then defaultRetryClientC else defaultRetryClient
+    retry deploymentEnv (patchDeploymentInstance dId
       (DeploymentPatch {patchInstanceVMLinks=Nothing, patchInstanceState=Just status, patchInstanceNetworkMap=Nothing, patchInstanceDeployConfig=Nothing}) (BearerWrapper token))
   case res of
     (Left tokenError)          -> pure $ Left tokenError
+    (Right (Left (FailureResponse _ response)))
+      | status == Failed && responseStatusCode response == status404 -> pure $ Right ()
     (Right (Left clientError)) -> (pure . Left . show) clientError
     (Right (Right ()))         -> (pure . pure) ()

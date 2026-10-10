@@ -24,6 +24,7 @@ import           Api.Retry
 import           Auth.Client
 import qualified Cluster.Client                           as C
 import           Cluster.Models.Node
+import           Control.Exception (throwIO)
 import           Config
 import           Control.Monad.Logger
 import           Control.Monad.Reader
@@ -48,8 +49,7 @@ import           Utils.Time
 defaultErrorFallback :: JobserviceMessageMeta -> Envelope -> String -> AppT (Maybe a)
 defaultErrorFallback m@(JobserviceMessageMeta {deploymentId=deploymentId}) env err = do
   $(logError) $ "[" <> deploymentId <> "]" <> T.pack err
-  _ <- setDeploymentInstanceStatus m Failed
-  pure Nothing
+  liftIO $ throwIO $ userError err
 
 renameNet :: M.Map String String -> ConfigVM -> ConfigVM
 renameNet _ vmData@(TemplatedConfigVM { configVMNetworks = Nothing }) = vmData
@@ -81,7 +81,15 @@ allocateNode (env, msg) m@(JobserviceMessageMeta { .. }) = do
   case deployment' of
     Nothing                            -> pure ()
     (Just (DeploymentInstance { .. })) -> do
-      if isJust instanceDeployConfig then pure () else do
+      -- Allocation recovery is only valid before deployment has started.
+      if instanceState /= Created then pure ()
+      else if isJust instanceDeployConfig then do
+        jobserviceEnv <- asks $ getEnvFor JobserviceAPI
+        jobRes <- withTokenVariable $ \t ->
+          defaultRetryClientC jobserviceEnv (J.insertJobserviceMessage' JobserviceDeployInstance (Just m) (BearerWrapper t))
+        _ <- unpackError jobRes errorF
+        pure ()
+      else do
         $(logInfo) $ "[" <> deploymentId <> "] Got deployment instance"
         authEnv <- asks $ getEnvFor AuthService
         ownerData'' <- withTokenVariable $ \t -> do

@@ -177,6 +177,8 @@ services:
     restart: unless-stopped
     env_file:
       - ../docker.env
+    volumes:
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
     healthcheck:
       test: rabbitmq-diagnostics -q ping
       interval: 3s

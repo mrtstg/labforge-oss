@@ -21,6 +21,7 @@ import           Api.BaseUrl
 import           Api.Keycloak.Models
 import           Api.Keycloak.Token
 import           Api.Retry
+import           Control.Exception (throwIO)
 import           Config
 import           Control.Monad.Logger
 import           Control.Monad.Reader
@@ -50,8 +51,7 @@ import           Service.Environment
 defaultErrorFallback :: JobserviceMessageMeta -> Envelope -> String -> AppT (Maybe a)
 defaultErrorFallback m@(JobserviceMessageMeta { .. }) env err = do
   $(logError) $ "[" <> deploymentId <> "]" <> T.pack err
-  _ <- setDeploymentInstanceStatus m Failed
-  pure Nothing
+  liftIO $ throwIO $ userError err
 
 jobservicePower :: JobserviceMessageMeta -> Envelope -> Bool -> Text -> AppT ()
 jobservicePower m@(JobserviceMessageMeta { .. }) env powerOn mask = do
@@ -64,11 +64,10 @@ jobservicePower m@(JobserviceMessageMeta { .. }) env powerOn mask = do
     Nothing                            -> pure ()
     (Just (DeploymentInstance { .. })) -> do
       case instanceDeployConfig of
-        Nothing -> do
-          pure ()
+        Nothing -> liftIO $ throwIO $ userError "Deployment config is not set"
         (Just deployConfig@(DeployConfig { deployParameters = DeployParams { .. }, .. })) -> do
           let vmNames = map (T.pack . configVMName) deployVMs
           let filterF = createMaskFunction vmNames mask
           let f = if powerOn then VMRunning else VMStopped
-          _ <- deployTransaction (map f (filter filterF deployVMs)) deploymentId deployConfig
-          pure ()
+          success <- deployTransaction (map f (filter filterF deployVMs)) deploymentId deployConfig
+          unless success $ liftIO $ throwIO $ userError "Power transaction failed"

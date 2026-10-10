@@ -41,7 +41,6 @@ dependencies:
 - hedis == 0.15.2
 - containers == 0.6.7
 - random == 1.2.1.1
-- async-pool == 0.9.2
 - keycloak-api
 - proxmox-api
 - api-common
@@ -61,6 +60,24 @@ ghc-options:
 
 library:
   source-dirs: src
+  exposed-modules:
+  - App.Commands
+  - App.Parser
+  - App.Types
+  - Config
+  - Init
+  - Lock
+  - Pool
+  - RabbitMQ
+  - Task
+  - Handler.AllocateNode
+  - Handler.Deployment
+  - Handler.ImageUsage
+  - Handler.Power
+  - Handler.Snapshot
+  - Handler.Task
+  - Handler.Utils
+  other-modules: []
 
 executables:
   jobservice-exe:
@@ -73,13 +90,14 @@ executables:
     dependencies:
     - jobservice
 
-#tests:
-#  jobservice-test:
-#    main:                Spec.hs
-#    source-dirs:         test
-#    ghc-options:
-#    - -threaded
-#    - -rtsopts
-#    - -with-rtsopts=-N
-#    dependencies:
-#    - jobservice
+tests:
+  jobservice-test:
+    main: Spec.hs
+    source-dirs: test
+    ghc-options:
+    - -threaded
+    dependencies:
+    - jobservice
+    - http-client == 0.7.14
+    - wai == 3.2.3
+    - warp == 3.3.25

@@ -26,6 +26,7 @@ import           Api.Retry
 import           Auth.Client
 import qualified Cluster.Client                           as C
 import           Cluster.Models.Node
+import           Control.Exception (throwIO)
 import           Config
 import           Control.Monad.Except
 import           Control.Monad.Logger
@@ -57,6 +58,7 @@ import           Proxmox.Models.Network
 import           Proxmox.Models.Snapshot
 import           Proxmox.Models.Storage
 import           Proxmox.Schema
+import           Network.HTTP.Types.Status (status404)
 import           Servant.Client
 import           Service.Environment
 import           Utils.Time
@@ -73,8 +75,7 @@ hasItem item = foldr (\ el -> (||) (item == el)) False
 defaultErrorFallback :: JobserviceMessageMeta -> Envelope -> String -> AppT (Maybe a)
 defaultErrorFallback m@(JobserviceMessageMeta {deploymentId=deploymentId}) env err = do
   $(logError) $ "[" <> deploymentId <> "]" <> T.pack err
-  _ <- setDeploymentInstanceStatus m Failed
-  pure Nothing
+  liftIO $ throwIO $ userError err
 
 generateAndDeployTransaction :: DeployTarget -> JobserviceMessageMeta -> DeployConfig -> AppT Bool
 generateAndDeployTransaction target taskMeta@(JobserviceMessageMeta { deploymentId=deploymentKey }) deployConfig@(DeployConfig { deployParameters = DeployParams {deployUrl=deployUrl, deployNodeName=nodeName} }) = do
@@ -137,9 +138,13 @@ generateAndDeployTransaction target taskMeta@(JobserviceMessageMeta { deployment
                   pure False
                 (Right _) -> do
                   when (target == Deploy) $ do
-                    _ <- setDeploymentInstanceStatus taskMeta Deployed
-                    pure ()
+                    setDeploymentInstanceStatus taskMeta Deployed >>= either (liftIO . throwIO . userError) pure
                   pure True
+
+rejectInterrupted :: DeploymentStatus -> AppT ()
+rejectInterrupted state =
+  when (state `elem` [Deploying, Destroying]) $
+    liftIO $ throwIO $ userError "Interrupted deployment has no live lock owner; inspect Proxmox resources before retrying"
 
 deployInstance :: Envelope -> JobserviceMessageMeta -> AppT ()
 deployInstance env m@(JobserviceMessageMeta {deploymentId=deploymentId, templateId = tId, ..}) = do
@@ -152,46 +157,46 @@ deployInstance env m@(JobserviceMessageMeta {deploymentId=deploymentId, template
     Nothing -> pure ()
     (Just (DeploymentInstance { .. })) -> do
       if instanceState `notElem` [Deployed, Deploying, Destroying] then do
-        _ <- setDeploymentInstanceStatus m Deploying
+        setDeploymentInstanceStatus m Deploying >>= either (liftIO . throwIO . userError) pure
         case instanceDeployConfig of
           Nothing -> do
             --_ <- setDeploymentInstanceStatus m Created
             errorF "Deployment config is not set"
             pure ()
           (Just deployConfig) -> do
-            _ <- generateAndDeployTransaction Deploy m deployConfig
-            pure ()
-      else do
-        pure ()
+            success <- generateAndDeployTransaction Deploy m deployConfig
+            unless success $ liftIO $ throwIO $ userError "Deployment transaction failed"
+      else rejectInterrupted instanceState
 deployInstance _ _ = error "Invalid message"
+
+isMissing :: Either String (Either ClientError a) -> Bool
+isMissing (Right (Left (FailureResponse _ response))) = responseStatusCode response == status404
+isMissing _ = False
 
 destroyInstance :: Envelope -> JobserviceMessageMeta -> AppT ()
 destroyInstance env m@(JobserviceMessageMeta {deploymentId=deploymentId, templateId = tId, .. }) = do
   let errorF = defaultErrorFallback m env
   deploymentEnv <- asks $ getEnvFor DeploymentService
   instance'' <- withTokenVariable $ \t -> do
-    defaultRetryClient deploymentEnv $ D.getDeploymentInstance deploymentId (BearerWrapper t)
-  instance' <- unpackError instance'' errorF
-  case instance' of
-    Nothing -> pure ()
-    (Just (DeploymentInstance { .. })) -> do
-      _ <- setDeploymentInstanceStatus m Destroying
-      case instanceDeployConfig of
-        Nothing -> do
-          -- #TODO: log
-          --_ <- setDeploymentInstanceStatus m Created
-          --errorF "Deployment config is not set"
-          deleteRes <- withTokenVariable $ \t -> do
-            defaultRetryClient deploymentEnv $ D.deleteDeploymentInstance deploymentId (BearerWrapper t)
-          d <- unpackError deleteRes errorF
-          case d of
-            Nothing -> pure ()
-            (Just _) -> do
-              pure ()
-        (Just deployConfig) -> do
-          deployed <- generateAndDeployTransaction Destroy m deployConfig
-          when deployed $ do
+    defaultRetryClientC deploymentEnv $ D.getDeploymentInstance deploymentId (BearerWrapper t)
+  unless (isMissing instance'') $ do
+    instance' <- unpackError instance'' errorF
+    case instance' of
+      Nothing -> pure ()
+      (Just (DeploymentInstance { .. })) -> do
+        setDeploymentInstanceStatus m Destroying >>= either (liftIO . throwIO . userError) pure
+        case instanceDeployConfig of
+          Nothing -> do
+            -- #TODO: log
+            --_ <- setDeploymentInstanceStatus m Created
+            --errorF "Deployment config is not set"
             deleteRes <- withTokenVariable $ \t -> do
-              defaultRetryClient deploymentEnv $ D.deleteDeploymentInstance deploymentId (BearerWrapper t)
-            _ <- unpackError deleteRes errorF
-            pure ()
+              defaultRetryClientC deploymentEnv $ D.deleteDeploymentInstance deploymentId (BearerWrapper t)
+            unless (isMissing deleteRes) $ void $ unpackError deleteRes errorF
+          (Just deployConfig) -> do
+            deployed <- generateAndDeployTransaction Destroy m deployConfig
+            unless deployed $ liftIO $ throwIO $ userError "Destruction transaction failed"
+            when deployed $ do
+              deleteRes <- withTokenVariable $ \t -> do
+                defaultRetryClientC deploymentEnv $ D.deleteDeploymentInstance deploymentId (BearerWrapper t)
+              unless (isMissing deleteRes) $ void $ unpackError deleteRes errorF

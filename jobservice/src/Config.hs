@@ -21,8 +21,12 @@ module Config
   , filterLogF
   , runClientApp
   , appTIO
+  , positiveSetting
   ) where
 
+import           Data.Word (Word64)
+import           Control.Concurrent.STM (TVar)
+import           Task (CleanupBudget)
 import           Api.Keycloak.Token
 import           Control.Monad.Except   (MonadError)
 import           Control.Monad.IO.Class
@@ -36,6 +40,7 @@ import           Redis.Common
 import           Servant
 import           Servant.Client
 import           Service.Environment
+import           Text.Read (readMaybe)
 
 type LogFunction = Loc -> LogSource -> LogLevel -> LogStr -> IO ()
 
@@ -66,6 +71,11 @@ data Config = Config
   , deploySDNZone      :: !Text
   , rabbitConnection   :: !R.Connection
   , maxDeployments     :: !Int
+  , taskExecutionTimeout :: !Int
+  , taskCleanupBudget    :: !(Maybe CleanupBudget)
+  , taskStartedAt        :: !(Maybe (TVar (Maybe Word64)))
+  , retryExchange        :: !Text
+  , retryDelayMs         :: !Int
   }
 
 instance ServiceEnvironment Config where
@@ -90,3 +100,8 @@ defaultLogF loc src level msg = (putStr . unpack . fromLogStr) (defaultLogStr lo
 
 filterLogF :: LogLevel -> LogFunction
 filterLogF compareLevel loc src level msg = when (level >= compareLevel) $ defaultLogF loc src level msg
+
+positiveSetting :: String -> Int -> Int -> Maybe String -> Either String Int
+positiveSetting name fallback upper raw = case maybe (Just $ toInteger fallback) readMaybe raw of
+  Just value | value > 0 && value <= toInteger upper -> Right $ fromInteger value
+  _ -> Left $ name <> " must be an integer between 1 and " <> show upper

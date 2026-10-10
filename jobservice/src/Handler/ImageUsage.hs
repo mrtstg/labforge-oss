@@ -31,6 +31,7 @@ import           Api.Retry
 import           App.Types
 import qualified Auth.Client                     as Auth
 import           Auth.Token
+import           Control.Exception (throwIO)
 import           Config
 import           Control.Concurrent
 import           Control.Concurrent.STM
@@ -130,7 +131,7 @@ cacheUsedImages = do
   $(logInfo) "Getting templates"
   tmpls <- getAllTemplates
   case tmpls of
-    Nothing -> $(logError) "Failed to get templates"
+    Nothing -> liftIO $ throwIO $ userError "Failed to get templates"
     (Just d) -> do
       let usedTemplates = nub $ foldMap (map configVMParentTemplate . filter isTemplateVM . templateVMs) d
       let emptyMap = M.fromList . map (, []) $ usedTemplates
