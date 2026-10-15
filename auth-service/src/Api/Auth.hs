@@ -76,6 +76,8 @@ authServer =
   :<|> getUserBriefInfo'
   :<|> redirectOnPortal
   :<|> getUserRealmRoles'
+  :<|> getPagedGroupIDMembers
+  :<|> getAllGroupIDMembers
 
 getUserBriefInfo' :: Text -> BearerWrapper -> AppT BriefUser
 getUserBriefInfo' userId (BearerWrapper token) = do
@@ -108,6 +110,13 @@ getAllGroups (BearerWrapper token) = do
   Config { .. } <- ask
   withTokenVariable'' $ \t -> runClientApp keycloakEnv $ getAllRealmGroups keycloakRealm (BearerWrapper t)
 
+getPagedGroupIDMembers :: Text -> BearerWrapper -> Maybe Int -> AppT [BriefUser]
+getPagedGroupIDMembers groupID (BearerWrapper token) pageN = do
+  _ <- requireRealmRoles token ["user-read"]
+  Config { .. } <- ask
+  withTokenVariable'' $ \t -> do
+    runClientApp keycloakEnv $ getGroupMembers keycloakRealm groupID (fromMaybe 1 pageN) (BearerWrapper t)
+
 getPagedMembers :: Text -> BearerWrapper -> Maybe Int -> AppT [BriefUser]
 getPagedMembers groupName' (BearerWrapper token) pageN = do
   _ <- requireRealmRoles token ["user-read"]
@@ -118,6 +127,13 @@ getPagedMembers groupName' (BearerWrapper token) pageN = do
       [] -> sendJSONError err404 (JSONError "GroupNotFound" "Group is not found" Null)
       (FoundGroup { groupID=groupID }:_) -> do
         runClientApp keycloakEnv $ getGroupMembers keycloakRealm groupID (fromMaybe 1 pageN) (BearerWrapper t)
+
+getAllGroupIDMembers :: Text -> BearerWrapper -> AppT [BriefUser]
+getAllGroupIDMembers groupID (BearerWrapper token) = do
+  _ <- requireRealmRoles token ["user-read"]
+  Config { .. } <- ask
+  withTokenVariable'' $ \t -> do
+    runClientApp keycloakEnv $ getAllGroupMembers keycloakRealm groupID (BearerWrapper t)
 
 getAllMembers :: Text -> BearerWrapper -> AppT [BriefUser]
 getAllMembers groupName' (BearerWrapper token) = do
