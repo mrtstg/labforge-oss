@@ -6,6 +6,7 @@ x-extra-hosts:
   - "nginx-exporter:127.0.0.1"
   - "cadvisor:127.0.0.1"
   - "loki:127.0.0.1"
+  - "postgres:127.0.0.1"
 
 services:
   postgresql:
@@ -88,7 +89,7 @@ services:
     ports:
       - 8050:8000
   dev-grafana:
-    image: grafana/grafana:12.2.0-17567790421-ubuntu
+    image: labforge-grafana:12.2.0-17567790421-ubuntu
     container_name: labforge-grafana
     extra_hosts: *default-extra-hosts
     restart: unless-stopped

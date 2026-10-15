@@ -64,6 +64,9 @@ build-nginx-prod: ./deployment/nginx/Dockerfile ./labforge-docs
 build-nginx: ./deployment/nginx/Dockerfile ./labforge-docs
 	docker build --network host -t labforge-nginx -f ./deployment/nginx/Dockerfile .
 
+build-grafana: ./deployment/grafana/Dockerfile
+	docker build --network host -t labforge-grafana:12.2.0-17567790421-ubuntu -f ./deployment/grafana/Dockerfile .
+
 build-bin: $(HS_SERVICES)
 	@for n in $(HS_SERVICES); do \
 		(cd $$n && echo "Building $$n" && stack build); \
