@@ -59,3 +59,4 @@ type DeploymentAPI = "api" :> "deployment" :> "templates" :> QueryParam "page" I
   :<|> "api" :> "deployment" :> "vm" :> Capture "VmPort" Text :> "snapshot" :> "rollback" :> QueryParam "name" Text :> AuthHeader :> Get '[JSON] ()
   :<|> "api" :> "deployment" :> "ownership" :> "deployment" :> Capture "userId" Text :> QueryParam "page" Int :> AuthHeader :> Get '[JSON] (PagedResponse [DeploymentTemplate])
   :<|> "api" :> "deployment" :> "deployments" :> DeploymentTemplateCapture :> "check" :> "group" :> QueryParam "group" Text :> AuthHeader :> Get '[JSON] ()
+  :<|> "api" :> "deployment" :> "deployments" :> "results" :> QueryParam "deploymentId" Int :> QueryParam "groupId" Text :> AuthHeader :> Get '[JSON] [DeploymentExportedCriterion]

@@ -80,6 +80,8 @@ DeploymentInstanceData
   networkNamesMap (M.Map String String) sqltype=jsonb
   vmLinks (M.Map String String) sqltype=jsonb
   results [DeploymentCriterionResult] sqltype=jsonb default='[]'
+  lastAccessedTime Int default=0
+  lastCheckUpdateTime Int default=0
   deriving Show
 UsedVMID
   num Int

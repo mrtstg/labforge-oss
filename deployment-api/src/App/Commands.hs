@@ -22,7 +22,9 @@ import           App
 import           App.Types
 import           Auth.Token
 import           Config
-import           Control.Monad               (when)
+import           Control.Concurrent.Async
+import           Control.Exception
+import           Control.Monad               (forever, when)
 import           Control.Monad.IO.Class
 import           Control.Monad.Logger
 import           Data.ByteString.Char8       (ByteString)
@@ -110,8 +112,12 @@ runCommand AppOpts { debugOn=debug, appCommand=RunServerOn port runMigrate } = d
     , maxVMs = vmMaximum
     , maxNetworks = networkMaximum
     }
+
+  checksThread <- async (forever $ appTIO checkStands config)
   let app' = app config
   _ <- flip runLoggingT logFunction $ $(logInfo) "Starting server!"
   withStdoutLogger $ \aplogger -> do
     let settings = setPort port $ setLogger aplogger defaultSettings
     runSettings settings app'
+    _ <- wait checksThread
+    pure ()

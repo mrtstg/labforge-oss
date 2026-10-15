@@ -16,7 +16,7 @@ along with this program; if not, see <http://www.gnu.org/licenses>. -}
 {-# LANGUAGE OverloadedStrings  #-}
 {-# LANGUAGE RecordWildCards    #-}
 {-# LANGUAGE TemplateHaskell    #-}
-module Api.Handler (handleTask) where
+module Api.Handler (handleTask, checkStands) where
 
 import           Api.Keycloak.Models
 import           Api.Keycloak.Models.User
@@ -25,7 +25,9 @@ import           Api.Keycloak.Utils
 import           Api.Retry
 import           Auth.Client
 import           Config
+import           Control.Concurrent
 import           Control.Concurrent.STM
+import           Control.Exception
 import           Control.Monad.Logger
 import           Control.Monad.Reader
 import qualified Data.Map                     as M
@@ -48,6 +50,20 @@ generateGroupKey tID authorID ts' = do
   ts <- maybe getUnixIntTime pure ts'
   uid <- randomRIO (1_000_000 :: Int, 9_999_999)
   pure $ T.pack (show tID <> "-" <> show ts <> "-" <> show uid <> "-") <> fromMaybe "none" authorID
+
+checkStands :: AppT ()
+checkStands = do
+  let activityDelay = 60
+  let checkDelay = 20
+  $(logInfo) "Checking stands"
+  reqTs <- getUnixIntTime
+  templatesWithChecks <- runDB $ selectKeysList [ DeploymentTemplateDataChecks !=. [] ] []
+  uncheckedInstances <- runDB $ selectList [ DeploymentInstanceDataLastCheckUpdateTime <=. reqTs - checkDelay, DeploymentInstanceDataLastAccessedTime >=. reqTs - activityDelay, DeploymentInstanceDataParent <-. templatesWithChecks ] []
+  unless (null uncheckedInstances) $ do
+    $(logInfo) $ T.pack $ "Found " <> show (length uncheckedInstances) <> " unchecked instances."
+  jobserviceEnv <- asks $ getEnvFor JobserviceAPI
+  mapM_ (\(Entity (DeploymentInstanceDataKey t) (DeploymentInstanceData { .. })) -> withTokenVariable $ \token -> defaultRetryClient jobserviceEnv $ J.insertJobserviceMessage' JobserviceRunChecks (Just JobserviceMessageMeta {targetUserId=Just deploymentInstanceDataOwnerId, actionGroup=Nothing, authorId=Nothing, deploymentId=t, templateId=(fromIntegral . fromSqlKey) deploymentInstanceDataParent}) (BearerWrapper token)) uncheckedInstances
+  liftIO $ threadDelay 5_000_000
 
 handleTask :: TQueue QueryRequest -> QueryRequest -> AppT ()
 handleTask _ (GroupDeployment tID groupName authorID) = do
@@ -199,6 +215,8 @@ createMissingDeployments tID tIDnum groupKey authorID = helper [] where
         , deploymentInstanceDataLogs=[]
         , deploymentInstanceDataDeployConfig=Nothing
         , deploymentInstanceDataResults=[]
+        , deploymentInstanceDataLastAccessedTime=0
+        , deploymentInstanceDataLastCheckUpdateTime=0
         }
       _ <- runDB $ insertKey (DeploymentInstanceDataKey key) instanceEntity
       helper (key:acc) users

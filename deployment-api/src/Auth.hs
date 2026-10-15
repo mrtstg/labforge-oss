@@ -31,6 +31,7 @@ import           Proxmox.Deploy.Models.Config
 import           Proxmox.Deploy.Models.Config.VM
 import           Redis.Common
 import           Text.Read                       (readMaybe)
+import           Utils.Time
 
 splitVmPort :: Text -> Maybe Int
 splitVmPort = readMaybe . T.unpack
@@ -60,6 +61,7 @@ isUserAccessedVMPort :: [Text] -> [Text] -> Text -> Text -> AppT Bool
 isUserAccessedVMPort userGroups userRoles userId vmPort = let
   f :: AppT Bool
   f = do
+    reqTs <- getUnixIntTime
     let deployTemplatesAdmin = "deployment-admin"
     related <- findInstanceByVMPort vmPort
     case related of
@@ -69,6 +71,7 @@ isUserAccessedVMPort userGroups userRoles userId vmPort = let
       Just (Entity (DeploymentInstanceDataKey instanceKey) DeploymentInstanceData { .. }, vm) -> do
         if deployTemplatesAdmin `elem` userRoles then do
           $(logInfo) $ "VMPort " <> vmPort <> ": request from template-admin (" <> userId <> ")"
+          _ <- runDB $ update (DeploymentInstanceDataKey instanceKey) [ DeploymentInstanceDataLastAccessedTime =. reqTs ]
           pure True
         else do
           parent <- runDB $ get deploymentInstanceDataParent
@@ -80,13 +83,16 @@ isUserAccessedVMPort userGroups userRoles userId vmPort = let
               templateHidden <- runDB $ exists [ DeploymentTemplateHideGroup <-. userGroups, DeploymentTemplateHideDeployment ==. deploymentInstanceDataParent]
               if userId == deploymentTemplateDataOwnerId then do
                 $(logInfo) $ "VMPort " <> vmPort <> ": request from template owner (" <> userId <> ")"
+                _ <- runDB $ update (DeploymentInstanceDataKey instanceKey) [ DeploymentInstanceDataLastAccessedTime =. reqTs ]
                 pure True
               else do
                 case (userId /= deploymentInstanceDataOwnerId, templateHidden) of
                   (True, _) -> $(logError) ("VMPort " <> vmPort <> ": user " <> userId <> " is now owner of stand") >> pure False
                   (False, True) -> $(logError) ("VMPort " <> vmPort <> ": stand is hidden from user " <> userId) >> pure False
                   (False, False) -> do
-                    if T.pack (configVMName vm) `elem` deploymentTemplateDataAvailableVMs then $(logDebug) "Stand owner to available VM. Allowed." >> pure True else
+                    if T.pack (configVMName vm) `elem` deploymentTemplateDataAvailableVMs then do
+                      _ <- runDB $ update (DeploymentInstanceDataKey instanceKey) [ DeploymentInstanceDataLastAccessedTime =. reqTs ]
+                      $(logDebug) "Stand owner to available VM. Allowed." >> pure True else
                       $(logError) ("VMPort" <> vmPort <> ": user " <> userId <> " requested unavailable VM " <> (T.pack . configVMName) vm) >> pure False
       in do
         ~(Right v) <- getOrCacheJsonValue (Just 10) (T.unpack $ userId <> vmPort) (f <&> Just)

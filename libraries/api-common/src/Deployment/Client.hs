@@ -39,6 +39,7 @@ module Deployment.Client
   , rollbackVMPort
   , getUserOwnedDeployments
   , callGroupCheck
+  , getDeploymentGroupResults
   ) where
 
 import           Data.Proxy
@@ -87,4 +88,5 @@ getPagedTemplates
   :<|> listVMPortSnapshots
   :<|> rollbackVMPort
   :<|> getUserOwnedDeployments
-  :<|> callGroupCheck = client api
+  :<|> callGroupCheck
+  :<|> getDeploymentGroupResults= client api
