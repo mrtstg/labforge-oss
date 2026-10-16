@@ -851,7 +851,8 @@ deleteDeploymentInstance instanceId (BearerWrapper token) = do
 getDeploymentInstance :: Text -> BearerWrapper -> AppT DeploymentInstance
 getDeploymentInstance instanceId (BearerWrapper token) = do
   ~t@ActiveToken { .. } <- requireToken token
-  instance' <- runDB $ get (DeploymentInstanceDataKey instanceId)
+  let instanceKey = DeploymentInstanceDataKey instanceId
+  instance' <- runDB $ get instanceKey
   case instance' of
     Nothing -> sendJSONError err404 (JSONError "deploymentNotFound" "Deployment not found" Null)
     (Just (DeploymentInstanceData { .. })) -> do
@@ -862,12 +863,16 @@ getDeploymentInstance instanceId (BearerWrapper token) = do
       if deploymentOwnership == NotOwner then sendJSONError err403 (JSONError "notOwner" "You do not own this instance!" Null) else do
         if deploymentOwnership == DeploymentOwner && deploymentTemplateDataHidden then do
           sendJSONError err403 (JSONError "instanceHidden" "Instance is hidden" Null) else do
+            logs <- runDB $ do
+              if deploymentOwnership /= TemplateOwner then pure [] else do
+                logs <- selectList [ DeploymentInstanceLogOf ==. instanceKey ] [ LimitTo 100, Asc DeploymentInstanceLogTs ]
+                pure $ map (deploymentInstanceLogContent . entityVal) logs
             let base = DeploymentInstance { instanceVMLinks=M.mapKeys T.pack $ M.map T.pack (if deploymentOwnership == TemplateOwner then deploymentInstanceDataVmLinks else M.filterWithKey (\k _ -> T.pack k `elem` deploymentTemplateDataAvailableVMs) deploymentInstanceDataVmLinks)
               , instanceUser=deploymentInstanceDataOwnerId
               , instanceTitle=deploymentTemplateDataTitle
               , instanceState=deploymentInstanceDataState
               , instanceOf=(fromIntegral . fromSqlKey) deploymentInstanceDataParent
-              , instanceLogs=if deploymentOwnership /= TemplateOwner then [] else deploymentInstanceDataLogs
+              , instanceLogs=logs
               , instanceDeployConfig=if deploymentOwnership /= TemplateOwner then Nothing else deploymentInstanceDataDeployConfig
               , instanceVMPower = M.empty
               , instanceNetworkMap=if deploymentOwnership /= TemplateOwner then Nothing else Just deploymentInstanceDataNetworkNamesMap
@@ -1019,7 +1024,8 @@ postInstanceLog instanceId logLine (BearerWrapper token) = do
     (Just (DeploymentInstanceData { .. })) -> do
       isOwner <- isDeploymentTemplateOwner t deploymentInstanceDataParent
       if not isOwner then sendJSONError err403 (JSONError "notOwner" "You do not own this instance!" Null) else do
-        runDB $ updateWhere [ DeploymentInstanceDataId ==. DeploymentInstanceDataKey instanceId ] [ DeploymentInstanceDataLogs =. deploymentInstanceDataLogs ++ [logLine] ]
+        ts <- getUnixIntTime
+        _ <- runDB $ insertUnique_ (DeploymentInstanceLog {deploymentInstanceLogTs=ts, deploymentInstanceLogOf=DeploymentInstanceDataKey instanceId, deploymentInstanceLogContent=logLine})
         pure ()
 
 getVMPortSnapshots :: Text -> AppT (DeploymentSnapshotPolicy, Entity DeploymentInstanceData, [ProxmoxSnapshot], ConfigVM)

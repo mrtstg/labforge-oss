@@ -212,7 +212,6 @@ createMissingDeployments tID tIDnum groupKey authorID = helper [] where
         , deploymentInstanceDataParent=tID
         , deploymentInstanceDataOwnerId=userID
         , deploymentInstanceDataNetworkNamesMap=M.empty
-        , deploymentInstanceDataLogs=[]
         , deploymentInstanceDataDeployConfig=Nothing
         , deploymentInstanceDataResults=[]
         , deploymentInstanceDataLastAccessedTime=0
