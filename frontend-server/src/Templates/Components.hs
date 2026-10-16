@@ -22,6 +22,7 @@ module Templates.Components
   , genericLargeSelectForm
   , unwrapErrorFunction
   , imageUsageModalForm
+  , codemirrorField
   ) where
 
 import           Api.Keycloak.Models.Group
@@ -48,6 +49,16 @@ const unwrapError = (r, success, error) => {
     }).catch(err => { error(err) })
   }
 }
+|]
+
+codemirrorField :: String -> String -> Html
+codemirrorField fieldId bindTo = let
+  v = [
+    ("x-data", "{editor:null}"),
+    ("x-init", "editor = CodeMirror.fromTextArea(document.getElementById(\"" <> fieldId <> "\"), {lineNumbers: true, tabSize: 4}); editor.on('change', () => " <> bindTo <> " = editor.getValue())")]
+  in [shamlet|
+<div *{v}>
+  <textarea id="#{preEscapedToMarkup fieldId}" x-model=#{preEscapedToMarkup bindTo}>
 |]
 
 genericInstanceActionFormData :: Html
@@ -437,5 +448,45 @@ genericDeploymentForm = let
               <option value="sdn" *{netTypeBind "sdn"}> SDN-сеть
               <option value="bridge" *{netTypeBind "bridge"}> Linux Bridge
           <button type=button .button.is-danger @click="removeENet(netIndex)"> Удалить
+    <div .block x-data={showFlags:[]}>
+      <h2 .subtitle.is-5> Автопроверка (требует QEMU-агента на машинах)
+      <button type=button .button.is-fullwidth.is-link @click="criterions.splice(0,0,{'name': 'Критерий #' + (criterions.length + 1), 'runOn': '', 'shell': 'bash', 'script': 'exit 0'}); showFlags.splice(0,0,true);"> Добавить критерий
+      <template x-if="criterions.length == 0">
+        <article .message.is-link>
+          <div .message-body>
+            Критерии проверки пока не созданы!
+      <template x-if="criterions.length != 0">
+        <article .message.is-success>
+          <div .message-body>
+            Скрипт проверки в конце выполнения должен вернуть код выхода, равный зачтенным баллам! Успешное завершение скрипта приведет к выставлению 0 баллов.
+      <template x-for="(obj, index) in criterions" *{indexKey}>
+        <template x-if="criterions[index]">
+          <div .box>
+            <div .field>
+              <label .label> Имя критерия (уникальное)
+              <div .control>
+                <input .input type="text" x-model="criterions[index]['name']">
+              <template x-if="showFlags[index]">
+                <div>
+                  <label .label> Целевая машина
+                  <div .control>
+                    <input .input type="text" x-model="criterions[index]['runOn']">
+                  <label .label> Интерпретатор скрипта
+                  <div .control>
+                    <input .input type="text" x-model="criterions[index]['shell']">
+                  <p .help> По умолчанию - bash
+                  <div .field>
+                    <label .label> Скрипт
+                    <div x-data>
+                      <textarea x-init="const editor = CodeMirror.fromTextArea($el, {lineNumbers: true,tabSize: 4});editor.setValue(criterions[index]['script']);editor.on('change', () => {criterions[index]['script'] = editor.getValue();});">
+            <div .buttons.columns.is-multiline>
+              <div .column.is-6>
+                <button type=button .button.is-fullwidth x-on:click="showFlags[index] = !showFlags[index]">
+                  <template x-if="showFlags[index]">
+                    <span> Скрыть
+                  <template x-if="!showFlags[index]">
+                    <span> Показать
+              <div .column.is-6>
+                <button type=button .button.is-danger.is-fullwidth @click="showFlags.splice(index, 1); criterions.splice(index, 1)"> Удалить
     <button type=button .button.is-success.is-fullwidth @click="sendRequest"> Создать стенд
 |]
