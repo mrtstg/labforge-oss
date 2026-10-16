@@ -53,17 +53,17 @@ generateGroupKey tID authorID ts' = do
 
 checkStands :: AppT ()
 checkStands = do
-  let activityDelay = 60
-  let checkDelay = 20
   $(logInfo) "Checking stands"
-  reqTs <- getUnixIntTime
-  templatesWithChecks <- runDB $ selectKeysList [ DeploymentTemplateDataChecks !=. [] ] []
-  uncheckedInstances <- runDB $ selectList [ DeploymentInstanceDataLastCheckUpdateTime <=. reqTs - checkDelay, DeploymentInstanceDataLastAccessedTime >=. reqTs - activityDelay, DeploymentInstanceDataParent <-. templatesWithChecks ] []
-  unless (null uncheckedInstances) $ do
-    $(logInfo) $ T.pack $ "Found " <> show (length uncheckedInstances) <> " unchecked instances."
-  jobserviceEnv <- asks $ getEnvFor JobserviceAPI
-  mapM_ (\(Entity (DeploymentInstanceDataKey t) (DeploymentInstanceData { .. })) -> withTokenVariable $ \token -> defaultRetryClient jobserviceEnv $ J.insertJobserviceMessage' JobserviceRunChecks (Just JobserviceMessageMeta {targetUserId=Just deploymentInstanceDataOwnerId, actionGroup=Nothing, authorId=Nothing, deploymentId=t, templateId=(fromIntegral . fromSqlKey) deploymentInstanceDataParent}) (BearerWrapper token)) uncheckedInstances
-  liftIO $ threadDelay 5_000_000
+  templatesWithChecks <- runDB $ selectList [ DeploymentTemplateDataChecks !=. [] ] []
+  forM_ templatesWithChecks $ \(Entity t (DeploymentTemplateData { deploymentTemplateDataCheckPolicy = DeploymentCheckPolicy { .. }})) -> do
+    reqTs <- getUnixIntTime
+    if deploymentCheckActivityWindow == 0 then $(logInfo) $ "Skipping deployment " <> (T.pack . show . fromIntegral . fromSqlKey $ t) else do
+      uncheckedInstances <- runDB $ selectList [ DeploymentInstanceDataLastCheckUpdateTime <=. reqTs - deploymentCheckDelay, DeploymentInstanceDataLastAccessedTime >=. reqTs - deploymentCheckActivityWindow, DeploymentInstanceDataParent ==. t ] []
+      unless (null uncheckedInstances) $ do
+        $(logInfo) $ T.pack $ "Found " <> show (length uncheckedInstances) <> " unchecked instances."
+      jobserviceEnv <- asks $ getEnvFor JobserviceAPI
+      mapM_ (\(Entity (DeploymentInstanceDataKey t) (DeploymentInstanceData { .. })) -> withTokenVariable $ \token -> defaultRetryClientC jobserviceEnv $ J.insertJobserviceMessage (JobserviceTask (Just $ "autocheck-" <> t) (Just JobserviceMessageMeta {targetUserId=Just deploymentInstanceDataOwnerId, actionGroup=Nothing, authorId=Nothing, deploymentId=t, templateId=(fromIntegral . fromSqlKey) deploymentInstanceDataParent}) JobserviceRunChecks) (BearerWrapper token)) uncheckedInstances
+    liftIO $ threadDelay 5_000_000
 
 handleTask :: TQueue QueryRequest -> QueryRequest -> AppT ()
 handleTask _ (GroupDeployment tID groupName authorID) = do

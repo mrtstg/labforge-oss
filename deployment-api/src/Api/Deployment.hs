@@ -2,16 +2,16 @@
 
 This program is free software; you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
-the Free Software Foundation; either version 3 of the License:<|> or
+the Free Software Foundation; either version 3 of the License, or
 (at your option) any later version.
 
-This program is distributed in the hope that it will be useful:<|>
+This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 GNU General Public License for more details.
 
 You should have received a copy of the GNU General Public License
-along with this program; if not:<|> see <http://www.gnu.org/licenses>. -}
+along with this program; if not, see <http://www.gnu.org/licenses>. -}
 {-# LANGUAGE DataKinds          #-}
 {-# LANGUAGE NumericUnderscores #-}
 {-# LANGUAGE OverloadedStrings  #-}
@@ -190,6 +190,7 @@ processTemplates templates hiddenGroups = map (\(e, g) -> DeploymentTemplate
   , templateHiddenFor=map (deploymentTemplateHideGroup . entityVal) g
   , templateSnapshotPolicy=(deploymentTemplateDataSnapshotPolicy . entityVal) e
   , templateCriterions=(deploymentTemplateDataChecks . entityVal) e
+  , templateCheckPolicy=(deploymentTemplateDataCheckPolicy . entityVal) e
   }) (zip templates hiddenGroups)
 
 getUserOwnedDeployments :: Text -> Maybe Int -> BearerWrapper -> AppT (PagedResponse [DeploymentTemplate])
@@ -280,6 +281,10 @@ createDeploymentTemplate p@(DeploymentCreate { .. }) (BearerWrapper token) = do
             , deploymentTemplateDataAvailableVMs=reqAvailableVMs
             , deploymentTemplateDataSnapshotPolicy=reqSnapshotPolicy
             , deploymentTemplateDataChecks=reqCriterions
+            , deploymentTemplateDataCheckPolicy=DeploymentCheckPolicy
+              { deploymentCheckDelay=max 0 (min 31_536_000 (deploymentCheckDelay reqCheckPolicy))
+              , deploymentCheckActivityWindow=max 0 (min 31_536_000 (deploymentCheckActivityWindow reqCheckPolicy))
+              }
             })
           jobEnv <- asks $ getEnvFor JobserviceAPI
           _ <- withTokenVariable'' $ \t -> defaultRetryClientC jobEnv (insertJobserviceMessage' JobserviceUpdateUsedImages {} Nothing (BearerWrapper t))
@@ -307,6 +312,7 @@ getDeploymentTemplate tID (BearerWrapper token) = do
           , templateHiddenFor = groups
           , templateSnapshotPolicy = deploymentTemplateDataSnapshotPolicy
           , templateCriterions = deploymentTemplateDataChecks
+          , templateCheckPolicy = deploymentTemplateDataCheckPolicy
           }
 
 deleteDeploymentTemplate :: Int -> BearerWrapper -> AppT ()
@@ -337,7 +343,8 @@ patchDeploymentTemplate tID p@(DeploymentTemplatePatch { .. }) (BearerWrapper to
     [ DeploymentTemplateDataAvailableVMs =. fromJust patchTemplateAvailableVMs | isJust patchTemplateAvailableVMs ] <>
     [ DeploymentTemplateDataExistingNetworks =. fromJust patchTemplateNetworks | isJust patchTemplateNetworks ] <>
     [ DeploymentTemplateDataSnapshotPolicy =. fromJust patchTemplateSnapshotPolicy | isJust patchTemplateSnapshotPolicy ] <>
-    [ DeploymentTemplateDataChecks =. fromJust patchTemplateCriterions | isJust patchTemplateCriterions ]
+    [ DeploymentTemplateDataChecks =. fromJust patchTemplateCriterions | isJust patchTemplateCriterions ] <>
+    [ DeploymentTemplateDataCheckPolicy =. fromJust patchTemplateCheckPolicy | isJust patchTemplateCheckPolicy ]
   in do
   t <- requireToken token
   let instanceKey = DeploymentTemplateDataKey . fromIntegral $ tID
@@ -349,6 +356,13 @@ patchDeploymentTemplate tID p@(DeploymentTemplatePatch { .. }) (BearerWrapper to
       when (isJust patchTemplateTitle) $ do
         titleTaken <- runDB $ exists [ DeploymentTemplateDataTitle ==. fromJust patchTemplateTitle, DeploymentTemplateDataId !=. instanceKey ]
         when titleTaken $ sendJSONError err400 (JSONError "titleTaken" "Title is not unique" (object [ "message" .= String "Название шаблона занято" ]))
+      when (isJust patchTemplateCheckPolicy) $ do
+        let checkPolicy = fromJust patchTemplateCheckPolicy
+        let window = deploymentCheckActivityWindow checkPolicy
+        let delay = deploymentCheckDelay checkPolicy
+        let checkPolicyLimit = 31_536_000
+        when (window < 0 || window > checkPolicyLimit) $ sendJSONError err400 (JSONError "badRequest" "Invalid activity window value" (object [ "message" .= String "Значение окна активности превышает допустимые значения" ]))
+        when (delay < 0 || delay > checkPolicyLimit) $ sendJSONError err400 (JSONError "badRequest" "Invalid check delay value" (object [ "message" .= String "Значение задержки автопроверки превышает допустимые значения" ]))
         -- TODO: патчинг проверки невозможен без патчинга вмок, починить
       case (isNetworksDeclared (fromMaybe [] patchTemplateNetworks) (fromMaybe [] patchTemplateVMs), isCriterionsDeclared (fromMaybe [] patchTemplateVMs) (fromMaybe [] patchTemplateCriterions)) of
         (Left e, _)        -> sendJSONError err400 (createNetworkDeclareError e)
@@ -751,7 +765,7 @@ getDeploymentGroupResults (Just deploymentId) (Just groupID) (BearerWrapper toke
     helper acc [] _ = acc
     helper acc (Entity _ (DeploymentInstanceData { .. }):ls) usersMap = do
       let userName = maybe deploymentInstanceDataOwnerId briefDisplayName $ M.lookup deploymentInstanceDataOwnerId usersMap
-      helper (acc ++ map (\(DeploymentCriterionResult {deploymentCriterionResultName=name, deploymentCriterionResult=resp}) -> DeploymentExportedCriterion {exportedCriterionUserName=userName, exportedCriterionUserId=deploymentInstanceDataOwnerId, exportedCriterionScore=fromMaybe (-1) (execExitcode resp), exportedCriterionName=name} ) deploymentInstanceDataResults) ls usersMap
+      helper (acc ++ map (\(DeploymentCriterionResult {deploymentCriterionResultName=name, deploymentCriterionResult=resp}) -> DeploymentExportedCriterion {exportedCriterionUserName=userName, exportedCriterionUserId=deploymentInstanceDataOwnerId, exportedCriterionScore=fromMaybe (-1) (execExitcode resp), exportedCriterionName=name, exportedCriterionCheckedAt=deploymentInstanceDataLastCheckUpdateTime} ) deploymentInstanceDataResults) ls usersMap
   in do
   t <- requireRealmRoles token ["user-read"]
   let templateKey = DeploymentTemplateDataKey . fromIntegral $ deploymentId

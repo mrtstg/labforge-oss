@@ -63,6 +63,7 @@ DeploymentTemplateData
   existingNetworks [ConfigNetwork] sqltype=jsonb
   snapshotPolicy DeploymentSnapshotPolicy sqltype=jsonb default='{"quota":0,"useAny":false,"deleteAny":false,"deleteOwned":false}'
   checks [DeploymentCriterion] sqltype=jsonb default='[]'
+  checkPolicy DeploymentCheckPolicy sqltype=jsonb default='{}'
   UniqueTitle
   deriving Show Eq
 DeploymentTemplateHide
@@ -105,6 +106,13 @@ UsedBridges
   UniqueName
   deriving Show
 |]
+
+instance PersistField DeploymentCheckPolicy where
+  toPersistValue = toPersistValueJSON
+  fromPersistValue = fromPersistValueJSON
+
+instance PersistFieldSql DeploymentCheckPolicy where
+  sqlType _ = SqlOther "JSONB"
 
 instance PersistField [DeploymentCriterionResult] where
   toPersistValue = toPersistValueJSON

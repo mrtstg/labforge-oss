@@ -9,10 +9,11 @@ import           Data.Aeson
 import           Data.Text  (Text)
 
 data DeploymentExportedCriterion = DeploymentExportedCriterion
-  { exportedCriterionName     :: !Text
-  , exportedCriterionScore    :: !Int
-  , exportedCriterionUserId   :: !Text
-  , exportedCriterionUserName :: !Text
+  { exportedCriterionName      :: !Text
+  , exportedCriterionScore     :: !Int
+  , exportedCriterionUserId    :: !Text
+  , exportedCriterionUserName  :: !Text
+  , exportedCriterionCheckedAt :: !Int
   } deriving (Show, Ord, Eq)
 
 instance FromJSON DeploymentExportedCriterion where
@@ -21,6 +22,7 @@ instance FromJSON DeploymentExportedCriterion where
     <*> v .: "score"
     <*> v .: "userId"
     <*> v .: "userName"
+    <*> v .: "checkedAt"
 
 instance ToJSON DeploymentExportedCriterion where
   toJSON (DeploymentExportedCriterion { .. }) = object
@@ -28,6 +30,7 @@ instance ToJSON DeploymentExportedCriterion where
     , "score" .= exportedCriterionScore
     , "userId" .= exportedCriterionUserId
     , "userName" .= exportedCriterionUserName
+    , "checkedAt" .= exportedCriterionCheckedAt
     ]
 
 data DeploymentStats = DeploymentStats

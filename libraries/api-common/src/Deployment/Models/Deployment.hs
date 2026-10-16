@@ -12,6 +12,7 @@ module Deployment.Models.Deployment
   , DeploymentCriterion(..)
   , DeploymentCriterionResult(..)
   , DeploymentTemplatePatch(..)
+  , DeploymentCheckPolicy(..)
   ) where
 
 import           Control.Applicative
@@ -80,6 +81,22 @@ instance ToJSON PowerState where
 instance FromJSON PowerState where
   parseJSON = withObject "PowerState" $ \v -> PowerState <$> v .: "power"
 
+data DeploymentCheckPolicy = DeploymentCheckPolicy
+  { deploymentCheckActivityWindow :: !Int
+  , deploymentCheckDelay          :: !Int
+  } deriving (Show, Eq, Ord)
+
+instance ToJSON DeploymentCheckPolicy where
+  toJSON (DeploymentCheckPolicy { .. }) = object
+    [ "activityWindow" .= deploymentCheckActivityWindow
+    , "checkDelay" .= deploymentCheckDelay
+    ]
+
+instance FromJSON DeploymentCheckPolicy where
+  parseJSON = withObject "DeploymentCheckPolicy" $ \v -> DeploymentCheckPolicy
+    <$> v .:? "activityWindow" .!= 0
+    <*> v .:? "checkDelay" .!= 0
+
 data DeploymentSnapshotPolicy = DeploymentSnapshotPolicy
   { deploymentSnapshotQuota       :: !Int
   , deploymentSnapshotDeleteOwned :: !Bool
@@ -109,6 +126,7 @@ data DeploymentTemplatePatch = DeploymentTemplatePatch
   , patchTemplateNetworks       :: !(Maybe [ConfigNetwork])
   , patchTemplateSnapshotPolicy :: !(Maybe DeploymentSnapshotPolicy)
   , patchTemplateCriterions     :: !(Maybe [DeploymentCriterion])
+  , patchTemplateCheckPolicy    :: !(Maybe DeploymentCheckPolicy)
   } deriving (Show, Eq, Ord)
 
 instance FromJSON DeploymentTemplatePatch where
@@ -119,6 +137,7 @@ instance FromJSON DeploymentTemplatePatch where
     <*> (v .:? "existingNetworks" <|> v .:? "networks")
     <*> v .:? "snapshot"
     <*> v .:? "criterions"
+    <*> v .:? "checkPolicy"
 
 instance ToJSON DeploymentTemplatePatch where
   toJSON (DeploymentTemplatePatch { .. }) = object
@@ -128,6 +147,7 @@ instance ToJSON DeploymentTemplatePatch where
     , "networks" .= patchTemplateNetworks
     , "snapshot" .= patchTemplateSnapshotPolicy
     , "criterions" .= patchTemplateCriterions
+    , "checkPolicy" .= patchTemplateCheckPolicy
     ]
 
 data DeploymentCreate = DeploymentCreate
@@ -137,6 +157,7 @@ data DeploymentCreate = DeploymentCreate
   , reqNetworks       :: ![ConfigNetwork]
   , reqSnapshotPolicy :: !DeploymentSnapshotPolicy
   , reqCriterions     :: ![DeploymentCriterion]
+  , reqCheckPolicy    :: !DeploymentCheckPolicy
   } deriving (Show, Eq)
 
 instance ToJSON DeploymentCreate where
@@ -147,6 +168,7 @@ instance ToJSON DeploymentCreate where
     , "networks" .= reqNetworks
     , "snapshot" .= reqSnapshotPolicy
     , "criterions" .= reqCriterions
+    , "checkPolicy" .= reqCheckPolicy
     ]
 
 instance FromJSON DeploymentCreate where
@@ -157,6 +179,7 @@ instance FromJSON DeploymentCreate where
     <*> (v .: "existingNetworks" <|> v .: "networks")
     <*> v .: "snapshot"
     <*> v .:? "criterions" .!= []
+    <*> v .: "checkPolicy"
 
 data DeploymentTemplate = DeploymentTemplate
   { templateId             :: !Int
@@ -168,7 +191,7 @@ data DeploymentTemplate = DeploymentTemplate
   , templateHiddenFor      :: ![Text]
   , templateSnapshotPolicy :: !DeploymentSnapshotPolicy
   , templateCriterions     :: ![DeploymentCriterion]
-  } deriving (Show, Eq)
+  , templateCheckPolicy    :: !DeploymentCheckPolicy  } deriving (Show, Eq)
 
 instance FromJSON DeploymentTemplate where
   parseJSON = withObject "DeploymentTemplate" $ \v -> DeploymentTemplate
@@ -181,6 +204,7 @@ instance FromJSON DeploymentTemplate where
     <*> v .: "hiddenFor"
     <*> v .: "snapshot"
     <*> v .:? "criterions" .!= []
+    <*> v .: "checkPolicy"
 
 instance ToJSON DeploymentTemplate where
   toJSON (DeploymentTemplate { .. }) = object
@@ -193,6 +217,7 @@ instance ToJSON DeploymentTemplate where
     , "hiddenFor" .= templateHiddenFor
     , "snapshot" .= templateSnapshotPolicy
     , "criterions" .= templateCriterions
+    , "checkPolicy" .= templateCheckPolicy
     ]
 
 data DeploymentStatus = Created | Deploying | Deployed | Destroying | Failed deriving (Show, Eq)
