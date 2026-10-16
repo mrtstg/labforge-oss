@@ -284,6 +284,7 @@ createDeploymentTemplate p@(DeploymentCreate { .. }) (BearerWrapper token) = do
             , deploymentTemplateDataCheckPolicy=DeploymentCheckPolicy
               { deploymentCheckDelay=max 0 (min 31_536_000 (deploymentCheckDelay reqCheckPolicy))
               , deploymentCheckActivityWindow=max 0 (min 31_536_000 (deploymentCheckActivityWindow reqCheckPolicy))
+              , deploymentCheckShareResults=deploymentCheckShareResults reqCheckPolicy
               }
             })
           jobEnv <- asks $ getEnvFor JobserviceAPI
@@ -890,7 +891,7 @@ getDeploymentInstance instanceId (BearerWrapper token) = do
               , instanceDeployConfig=if deploymentOwnership /= TemplateOwner then Nothing else deploymentInstanceDataDeployConfig
               , instanceVMPower = M.empty
               , instanceNetworkMap=if deploymentOwnership /= TemplateOwner then Nothing else Just deploymentInstanceDataNetworkNamesMap
-              , instanceCriterions=deploymentInstanceDataResults
+              , instanceCriterions=if deploymentOwnership == TemplateOwner || deploymentCheckShareResults deploymentTemplateDataCheckPolicy then deploymentInstanceDataResults else []
               }
             case deploymentInstanceDataDeployConfig of
               Nothing -> pure base

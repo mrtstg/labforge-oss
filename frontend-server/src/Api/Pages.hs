@@ -70,6 +70,7 @@ import           Proxmox.Deploy.Models.Config.DeployAgent
 import           Proxmox.Deploy.Models.Config.Network
 import           Proxmox.Deploy.Models.Config.Template
 import           Proxmox.Deploy.Models.Config.VM
+import           Proxmox.Models.Agent
 import           Proxmox.Models.NetworkInterface
 import           Roles
 import           Servant
@@ -514,8 +515,7 @@ deploymentEditPage tid t = do
       title: "#{preEscapedText $ title' templateTitle}",
       vms: #{preEscapedToMarkup vms},
       criterions: #{(preEscapedToMarkup . prettyEncode) templateCriterions},
-      checkDelay: #{preEscapedToMarkup (deploymentCheckDelay templateCheckPolicy)},
-      activityWindow: #{preEscapedToMarkup (deploymentCheckActivityWindow templateCheckPolicy)},
+      checkPolicy: #{(preEscapedToMarkup . prettyEncode) templateCheckPolicy},
       snapshotPolicy: #{(preEscapedToMarkup . prettyEncode) templateSnapshotPolicy},
       addVM() { this.vms.push({clone_from: this.templates[0], available: true, networks: [], delay: 0, clean_networks: true, running: true, cores: 1, memory: 1024, cpu_limit: 1, name: "", storage: ""}) },
       deleteVM(i) { this.vms.splice(i, 1) },
@@ -532,7 +532,7 @@ deploymentEditPage tid t = do
       sendRequest() {
         var availableVMs = this.vms.filter(i => i.available).map(i => i.name);
         var processedNetworks = this.networks.map(i => i.type == 'sdn' ? { ...i, zone: '' } : i)
-        var payload = JSON.stringify({title: this.title, availableVMs: availableVMs, networks: processedNetworks, vms: this.vms, snapshot: this.snapshotPolicy, criterions: this.criterions, checkPolicy: {checkDelay: this.checkDelay, activityWindow: this.activityWindow}});
+        var payload = JSON.stringify({title: this.title, availableVMs: availableVMs, networks: processedNetworks, vms: this.vms, snapshot: this.snapshotPolicy, criterions: this.criterions, checkPolicy: this.checkPolicy});
         fetch("/api/deployment/deployments/#{templateId}", {
           method: "PATCH",
           body: payload,
@@ -617,8 +617,7 @@ deploymentCreatePage t = do
       title: "",
       vms: [],
       criterions: [],
-      checkDelay: 0,
-      activityWindow: 0,
+      checkPolicy: {checkDelay: 0, activityWindow: 0, shareCheckResults: false},
       snapshotPolicy: {quota: 0, deleteOwned: false, useAny: false, deleteAny: false},
       addVM() { this.vms.push({clone_from: this.templates[0], available: true, networks: [], delay: 0, clean_networks: true, running: true, cores: 1, memory: 1024, cpu_limit: 1, name: "", storage: "", disks: []}) },
       deleteVM(i) { this.vms.splice(i, 1) },
@@ -635,7 +634,7 @@ deploymentCreatePage t = do
       sendRequest() {
         var availableVMs = this.vms.filter(i => i.available).map(i => i.name);
         var processedNetworks = this.networks.map(i => i.type == 'sdn' ? { ...i, zone: '' } : i)
-        var payload = JSON.stringify({title: this.title, availableVMs: availableVMs, networks: processedNetworks, vms: this.vms, snapshot: this.snapshotPolicy, criterions: this.criterions, checkPolicy: {checkDelay: this.checkDelay, activityWindow: this.activityWindow}});
+        var payload = JSON.stringify({title: this.title, availableVMs: availableVMs, networks: processedNetworks, vms: this.vms, snapshot: this.snapshotPolicy, criterions: this.criterions, checkPolicy: this.checkPolicy});
         fetch("/api/deployment/deployments", {
           method: "POST",
           body: payload,
@@ -1177,6 +1176,31 @@ instancePage dID t Nothing = do
                     Выключить
                   $of _
                     Включить
+  $case instanceCriterions
+    $of []
+    $of results
+      <div x-data="{open:true}">
+        <div .is-flex.is-flex-direction-row>
+          <div .pr-5>
+            <h2 .subtitle.is-4> Результат проверки
+          <div>
+            <button .button @click="open = ! open" x-text=#{showText}>
+        <div x-show="open">
+          <table .table.is-fullwidth>
+            <thead>
+              <tr>
+                <th> Критерий
+                <th> Балл
+            <tbody>
+              $forall (DeploymentCriterionResult { .. }) <- results
+                <tr>
+                  <td> #{deploymentCriterionResultName}
+                  <td>
+                    $case execExitcode deploymentCriterionResult
+                     $of Nothing
+                       <span> -
+                     $of (Just v)
+                       <span> #{v}
   $case instanceDeployConfig
     $of (Just deployConfig)
       <div x-data="{ open: false }">

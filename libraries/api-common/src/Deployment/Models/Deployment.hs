@@ -84,18 +84,21 @@ instance FromJSON PowerState where
 data DeploymentCheckPolicy = DeploymentCheckPolicy
   { deploymentCheckActivityWindow :: !Int
   , deploymentCheckDelay          :: !Int
+  , deploymentCheckShareResults   :: !Bool
   } deriving (Show, Eq, Ord)
 
 instance ToJSON DeploymentCheckPolicy where
   toJSON (DeploymentCheckPolicy { .. }) = object
     [ "activityWindow" .= deploymentCheckActivityWindow
     , "checkDelay" .= deploymentCheckDelay
+    , "shareCheckResults" .= deploymentCheckShareResults
     ]
 
 instance FromJSON DeploymentCheckPolicy where
   parseJSON = withObject "DeploymentCheckPolicy" $ \v -> DeploymentCheckPolicy
     <$> v .:? "activityWindow" .!= 0
     <*> v .:? "checkDelay" .!= 0
+    <*> v .:? "shareCheckResults" .!= False
 
 data DeploymentSnapshotPolicy = DeploymentSnapshotPolicy
   { deploymentSnapshotQuota       :: !Int
