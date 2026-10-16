@@ -450,6 +450,14 @@ genericDeploymentForm = let
           <button type=button .button.is-danger @click="removeENet(netIndex)"> Удалить
     <div .block x-data={showFlags:[]}>
       <h2 .subtitle.is-5> Автопроверка (требует QEMU-агента на машинах)
+      <div .control>
+        <label .label> Окно активности (в секундах)
+        <input .input type=number x-model.number="activityWindow">
+        <p .help> Значение 0 отключает автопроверку. Определяет период времени, после которого после последнего подключения к стенду выполняется автоматическая проверка
+      <div .control>
+        <label .label> Задержка проверки (в секундах)
+        <input .input type=number x-model.number="checkDelay">
+        <p .help> Определяет период времени, который должен пройти между повторными запусками проверки.
       <button type=button .button.is-fullwidth.is-link @click="criterions.splice(0,0,{'name': 'Критерий #' + (criterions.length + 1), 'runOn': '', 'shell': 'bash', 'script': 'exit 0'}); showFlags.splice(0,0,true);"> Добавить критерий
       <template x-if="criterions.length == 0">
         <article .message.is-link>

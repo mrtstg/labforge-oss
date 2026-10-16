@@ -474,7 +474,7 @@ copyDeploymentPage did t = do
   env <- asks $ getEnvFor DeploymentService
   ts <- liftIO $ getUnixIntTime >>= formatUnixTimeLocal
   (DeploymentTemplate { .. }) <- globalDecoder' (defaultRetryClientC env $ C.getDeploymentTemplate did userToken)
-  _ <- globalDecoder' (defaultRetryClientC env $ C.createDeploymentTemplate (DeploymentCreate {reqVMs=templateVMs, reqTitle=templateTitle <> " - копия [" <> T.pack ts <> "]", reqNetworks=templateNetworks, reqAvailableVMs=templateAvaiableVMs, reqSnapshotPolicy=templateSnapshotPolicy, reqCriterions=templateCriterions}) userToken)
+  _ <- globalDecoder' (defaultRetryClientC env $ C.createDeploymentTemplate (DeploymentCreate {reqVMs=templateVMs, reqTitle=templateTitle <> " - копия [" <> T.pack ts <> "]", reqNetworks=templateNetworks, reqAvailableVMs=templateAvaiableVMs, reqSnapshotPolicy=templateSnapshotPolicy, reqCriterions=templateCriterions, reqCheckPolicy=templateCheckPolicy}) userToken)
   tempRedirectTo "/deployment/my"
 
 deleteDeploymentPage :: Int -> Maybe BearerWrapper -> AppT Html
@@ -514,6 +514,8 @@ deploymentEditPage tid t = do
       title: "#{preEscapedText $ title' templateTitle}",
       vms: #{preEscapedToMarkup vms},
       criterions: #{(preEscapedToMarkup . prettyEncode) templateCriterions},
+      checkDelay: #{preEscapedToMarkup (deploymentCheckDelay templateCheckPolicy)},
+      activityWindow: #{preEscapedToMarkup (deploymentCheckActivityWindow templateCheckPolicy)},
       snapshotPolicy: #{(preEscapedToMarkup . prettyEncode) templateSnapshotPolicy},
       addVM() { this.vms.push({clone_from: this.templates[0], available: true, networks: [], delay: 0, clean_networks: true, running: true, cores: 1, memory: 1024, cpu_limit: 1, name: "", storage: ""}) },
       deleteVM(i) { this.vms.splice(i, 1) },
@@ -530,7 +532,7 @@ deploymentEditPage tid t = do
       sendRequest() {
         var availableVMs = this.vms.filter(i => i.available).map(i => i.name);
         var processedNetworks = this.networks.map(i => i.type == 'sdn' ? { ...i, zone: '' } : i)
-        var payload = JSON.stringify({title: this.title, availableVMs: availableVMs, networks: processedNetworks, vms: this.vms, snapshot: this.snapshotPolicy, criterions: this.criterions});
+        var payload = JSON.stringify({title: this.title, availableVMs: availableVMs, networks: processedNetworks, vms: this.vms, snapshot: this.snapshotPolicy, criterions: this.criterions, checkPolicy: {checkDelay: this.checkDelay, activityWindow: this.activityWindow}});
         fetch("/api/deployment/deployments/#{templateId}", {
           method: "PATCH",
           body: payload,
@@ -615,6 +617,8 @@ deploymentCreatePage t = do
       title: "",
       vms: [],
       criterions: [],
+      checkDelay: 0,
+      activityWindow: 0,
       snapshotPolicy: {quota: 0, deleteOwned: false, useAny: false, deleteAny: false},
       addVM() { this.vms.push({clone_from: this.templates[0], available: true, networks: [], delay: 0, clean_networks: true, running: true, cores: 1, memory: 1024, cpu_limit: 1, name: "", storage: "", disks: []}) },
       deleteVM(i) { this.vms.splice(i, 1) },
@@ -631,7 +635,7 @@ deploymentCreatePage t = do
       sendRequest() {
         var availableVMs = this.vms.filter(i => i.available).map(i => i.name);
         var processedNetworks = this.networks.map(i => i.type == 'sdn' ? { ...i, zone: '' } : i)
-        var payload = JSON.stringify({title: this.title, availableVMs: availableVMs, networks: processedNetworks, vms: this.vms, snapshot: this.snapshotPolicy, criterions: this.criterions});
+        var payload = JSON.stringify({title: this.title, availableVMs: availableVMs, networks: processedNetworks, vms: this.vms, snapshot: this.snapshotPolicy, criterions: this.criterions, checkPolicy: {checkDelay: this.checkDelay, activityWindow: this.activityWindow}});
         fetch("/api/deployment/deployments", {
           method: "POST",
           body: payload,
