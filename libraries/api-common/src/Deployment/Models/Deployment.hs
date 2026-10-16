@@ -16,12 +16,14 @@ module Deployment.Models.Deployment
 
 import           Control.Applicative
 import           Data.Aeson
+import qualified Data.Aeson.KeyMap                    as KM
 import qualified Data.Map                             as M
 import           Data.Text
 import           Proxmox.Deploy.Models.Config
 import           Proxmox.Deploy.Models.Config.Network
 import           Proxmox.Deploy.Models.Config.VM
 import           Proxmox.Models.Agent
+import           Proxmox.Utils.Parsers
 
 data DeploymentCriterionResult = DeploymentCriterionResult
   { deploymentCriterionResult     :: !ProxmoxExecResponse
@@ -54,11 +56,20 @@ instance ToJSON DeploymentCriterion where
     , "runOn" .= deploymentCriterionRunOn
     ]
 
+emptyStringParser Nothing def            = pure def
+emptyStringParser (Just (String "")) def = pure def
+emptyStringParser (Just (String nonEmptyValue)) _ = pure nonEmptyValue
+emptyStringParser (Just Null) def        = pure def
+emptyStringParser (Just (Array _)) _ = error "Error: got array, awaited string"
+emptyStringParser (Just (Object _)) _ = error "Error: got object, awaited string"
+emptyStringParser (Just (Number _)) _ = error "Error: got number, awaited string"
+emptyStringParser (Just (Bool _)) _ = error "Error: got bool, awaited string"
+
 instance FromJSON DeploymentCriterion where
   parseJSON = withObject "DeploymentCriterion" $ \v -> DeploymentCriterion
     <$> v .: "name"
     <*> v .: "script"
-    <*> v .:? "shell" .!= "bash"
+    <*> emptyStringParser (KM.lookup "shell" v) "bash"
     <*> v .: "runOn"
 
 newtype PowerState = PowerState Bool deriving (Show, Eq)
