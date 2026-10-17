@@ -142,13 +142,9 @@ chmod 600 auth.env cluster.env deployment.env frontend.env kroki.env jobservice.
 Запустите стандартный Make-сценарий с основным Compose для эксплуатации:
 
 ```bash
-docker compose --project-name labforge -f deployment/prod.docker-compose.yml --profile app config -q
 make deploy-prod
 make copy-nginx-prod
-docker exec labforge-nginx nginx -t
 docker restart labforge-nginx
-docker compose --project-name labforge -f deployment/prod.docker-compose.yml --profile app ps -a
-docker exec labforge-rabbitmq rabbitmq-diagnostics -q ping
 ```
 
 Проверьте результат **каждого** `docker cp` до продолжения. После копирования
