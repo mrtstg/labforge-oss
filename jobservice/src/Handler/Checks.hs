@@ -83,12 +83,8 @@ jobserviceRunChecks m@(JobserviceMessageMeta { .. }) = do
                       pure ()
                     (Just (TransactionData {transactionCommandResults=results}, _)) -> do
                       let res = map (`f` results) criterionsList
-                      case res of
-                        [] -> $(logError) "No check results in final"
-                        r | length r /= length criterions -> $(logError) "Partial check result"
-                          | otherwise -> do
-                            let patch = DeploymentPatch {patchInstanceVMLinks=Nothing, patchInstanceState=Nothing, patchInstanceNetworkMap=Nothing, patchInstanceDeployConfig=Nothing, patchInstanceCriterions=Just res}
-                            patchRes <- withTokenVariable $ \t ->
-                              defaultRetryClientC deploymentEnv (D.patchDeploymentInstance deploymentId patch (BearerWrapper t))
-                            _ <- unpackError patchRes (defaultErrorFallback m)
-                            pure ()
+                      let patch = DeploymentPatch {patchInstanceVMLinks=Nothing, patchInstanceState=Nothing, patchInstanceNetworkMap=Nothing, patchInstanceDeployConfig=Nothing, patchInstanceCriterions=Just res}
+                      patchRes <- withTokenVariable $ \t ->
+                        defaultRetryClientC deploymentEnv (D.patchDeploymentInstance deploymentId patch (BearerWrapper t))
+                      _ <- unpackError patchRes (defaultErrorFallback m)
+                      pure ()
