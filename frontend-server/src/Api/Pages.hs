@@ -1208,7 +1208,11 @@ instancePage dID t Nothing = do
                 (видна администратору)
           <div>
             <button .button @click="open = ! open" x-text=#{showText}>
-        <div x-show="open"> #{ LBS.unpack $ encodePretty deployConfig}
+        <div x-show="open">
+          <pre>
+            #{ LBS.unpack $ encodePretty deployConfig}
+          <pre>
+            #{ LBS.unpack $ encodePretty instanceCriterions }
     $of Nothing
   $if (not . null) instanceLogs
     <div x-data="{ open: false }">
