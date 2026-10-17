@@ -160,42 +160,45 @@ waitTaskCompletion nodeName maxTries ts taskId taskType = helper 0 where
             _foundError -> do
               pure (Just False)
 
---TODO: max recursion depth
 powerVMWrapper :: Int -> Int -> StatefulTransactionT ()
-powerVMWrapper ts vmid = do
-  (TransactionState {..}) <- get
-  vms <- defaultRetryClient' transactionProxmoxState getClusterVMs >>= defaultClientErrorWrapper
-  case findQEMUResourceById vmid vms of
-    (Just (QEMUResource { .. })) -> do
-      vmState <- defaultRetryClient' transactionProxmoxState $ getVMPower resourceNode vmid
-      case vmState of
-        (Left e) -> do
-          $(logError) $ "VM power request failure: " <> (T.pack . show) e
-          powerVMWrapper ts vmid
-        (Right (ProxmoxResponse {proxmoxData=Just (ProxmoxVMStatusWrapper Proxmox.Models.VM.VMRunning)})) -> do
-          $(logWarn) "VM is already running"
-          pure ()
-        _anyOther -> do
-          powerTasks <- defaultRetryClient' transactionProxmoxState $ getNodeTasks' resourceNode Nothing Nothing (Just ts) Nothing (Just ArchiveTasks) Nothing (Just "qmstart") Nothing (Just vmid)
-          case powerTasks of
-            (Left e) -> $(logError) . T.pack $ "Power task check failure: " <> show e
-            (Right (ProxmoxResponse {proxmoxData=tasks})) -> do
-              if any ((/= Just "OK") . taskStatus) tasks then do
-                $(logWarn) "Found error power task. Sleeping..."
-                liftIO $ threadDelay 10_000_000
-                nts <- getUnixIntTime
-                _ <- defaultRetryClient' transactionProxmoxState $ startVM resourceNode vmid
-                liftIO $ threadDelay 10_000_000
-                powerVMWrapper nts vmid
-              else do
-                liftIO $ threadDelay 3_000_000
-                nts <- getUnixIntTime
-                _ <- defaultRetryClient' transactionProxmoxState $ startVM resourceNode vmid
-                liftIO $ threadDelay 3_000_000
-                powerVMWrapper nts vmid
-    _anyOther -> do
-      $(logError) $ "Failed to get node location for VM " <> (T.pack . show) vmid
-      pure ()
+powerVMWrapper = powerVMWrapper' 0
+
+powerVMWrapper' :: Int -> Int -> Int -> StatefulTransactionT ()
+powerVMWrapper' iterationNumber ts vmid = do
+  if iterationNumber == 5 then pure () else do
+    (TransactionState {..}) <- get
+    vms <- defaultRetryClient' transactionProxmoxState getClusterVMs >>= defaultClientErrorWrapper
+    case findQEMUResourceById vmid vms of
+      (Just (QEMUResource { .. })) -> do
+        vmState <- defaultRetryClient' transactionProxmoxState $ getVMPower resourceNode vmid
+        case vmState of
+          (Left e) -> do
+            $(logError) $ "VM power request failure: " <> (T.pack . show) e
+            powerVMWrapper ts vmid
+          (Right (ProxmoxResponse {proxmoxData=Just (ProxmoxVMStatusWrapper Proxmox.Models.VM.VMRunning)})) -> do
+            $(logWarn) "VM is already running"
+            pure ()
+          _anyOther -> do
+            powerTasks <- defaultRetryClient' transactionProxmoxState $ getNodeTasks' resourceNode Nothing Nothing (Just ts) Nothing (Just ArchiveTasks) Nothing (Just "qmstart") Nothing (Just vmid)
+            case powerTasks of
+              (Left e) -> $(logError) . T.pack $ "Power task check failure: " <> show e
+              (Right (ProxmoxResponse {proxmoxData=tasks})) -> do
+                if any ((/= Just "OK") . taskStatus) tasks then do
+                  $(logWarn) "Found error power task. Sleeping..."
+                  (liftIO . threadDelay) $ 10_000_000 + (iterationNumber * 5_000_000)
+                  nts <- getUnixIntTime
+                  _ <- defaultRetryClient' transactionProxmoxState $ startVM resourceNode vmid
+                  (liftIO . threadDelay) $ 10_000_000 + (iterationNumber * 2_000_000)
+                  powerVMWrapper nts vmid
+                else do
+                  (liftIO . threadDelay) $ 3_000_000 + (iterationNumber * 5_000_000)
+                  nts <- getUnixIntTime
+                  _ <- defaultRetryClient' transactionProxmoxState $ startVM resourceNode vmid
+                  (liftIO . threadDelay) $ 3_000_000 + (iterationNumber * 2_000_000)
+                  powerVMWrapper nts vmid
+      _anyOther -> do
+        $(logError) $ "Failed to get node location for VM " <> (T.pack . show) vmid
+        pure ()
 
 applySDNWrapper :: ClientM a -> StatefulTransactionT ()
 applySDNWrapper reloadFunction = do
@@ -520,7 +523,7 @@ executeTransactionAction (WriteFile vmName fileReq') = do
       case findQEMUResourceById vmid vms of
         (Just (QEMUResource { .. })) -> do
           $(logInfo) "Checking is agent is present and running"
-          agentInfo' <- defaultRetryClient' transactionProxmoxState (getAgentInfo resourceNode vmid)
+          agentInfo' <- defaultRetryClientC' transactionProxmoxState (getAgentInfo resourceNode vmid)
           case agentInfo' of
             (Left e) -> $(logError) $ T.pack $ vmName <> " agent check error: " <> show e
             (Right (ProxmoxResponse { proxmoxData = agentInfo })) -> do
@@ -528,7 +531,7 @@ executeTransactionAction (WriteFile vmName fileReq') = do
                 Nothing -> $(logWarn) $ "QEMU agent is not running on server"
                 (Just _) -> do
                   -- TODO: check enabled commands
-                  _ <- defaultRetryClient' transactionProxmoxState (postAgentFile resourceNode resourceVMID fileReq) >>= defaultClientErrorWrapper
+                  _ <- defaultRetryClientC' transactionProxmoxState (postAgentFile resourceNode resourceVMID fileReq) >>= defaultClientErrorWrapper
                   pure ()
         _anyOther -> $(logWarn) $ T.pack $ "VM with VMID " <> show vmid <> " not found."
 executeTransactionAction (ExecuteCommand vmName TransactionCommand {commandStdin=commandStdin, commandId=commandId', commandArgs=commandArgs}) = do
@@ -550,7 +553,7 @@ executeTransactionAction (ExecuteCommand vmName TransactionCommand {commandStdin
               case findQEMUResourceById vmid vms of
                 (Just (QEMUResource { .. })) -> do
                   $(logInfo) "Checking is agent is present and running"
-                  agentInfo' <- defaultRetryClient' transactionProxmoxState (getAgentInfo resourceNode vmid)
+                  agentInfo' <- defaultRetryClientC' transactionProxmoxState (getAgentInfo resourceNode vmid)
                   case agentInfo' of
                     (Left e) -> $(logError) $ T.pack $ vmName <> " agent check error: " <> show e
                     (Right (ProxmoxResponse { proxmoxData = agentInfo })) -> do
@@ -561,16 +564,19 @@ executeTransactionAction (ExecuteCommand vmName TransactionCommand {commandStdin
                           let command = (if null joinedEnv then [] else envPath:joinedEnv) ++ commandArgs
                           $(logInfo) $ T.pack $ "Running command " <> show command
                           let req = ProxmoxExecRequest {execInputData=if null commandStdin then Nothing else Just commandStdin, execCommand=command}
-                          (ProxmoxResponse { proxmoxData = (ProxmoxPIDWrapper pid) }) <- defaultRetryClient' transactionProxmoxState (postAgentExec resourceNode resourceVMID req) >>= defaultClientErrorWrapper
+                          execRes  <- defaultRetryClientC' transactionProxmoxState (postAgentExec resourceNode resourceVMID req)
                           case commandId' of
                             Nothing -> pure ()
                             (Just commandId) -> do
-                              r <- defaultRetryClient' transactionProxmoxState (waitAgentExec resourceNode resourceVMID pid 30_000_000) >>= defaultClientErrorWrapper
-                              case r of
-                                (Left e) -> $(logError) $ "Command result retrieve error: " <> T.pack e
-                                (Right res) -> do
-                                  oldState <- transactionDataGetF
-                                  transactionDataSetF (oldState { transactionCommandResults = M.insert commandId res (transactionCommandResults oldState) })
+                              case execRes of
+                                (Left e) -> $(logWarn) $ T.pack $ "Failed to run QEMU agent command: " <> show e
+                                (Right (ProxmoxResponse { proxmoxData = (ProxmoxPIDWrapper pid) })) -> do
+                                  r <- defaultRetryClient' transactionProxmoxState (waitAgentExec resourceNode resourceVMID pid 30_000_000) >>= defaultClientErrorWrapper
+                                  case r of
+                                    (Left e) -> $(logError) $ "Command result retrieve error: " <> T.pack e
+                                    (Right res) -> do
+                                      oldState <- transactionDataGetF
+                                      transactionDataSetF (oldState { transactionCommandResults = M.insert commandId res (transactionCommandResults oldState) })
                 _anyOther -> $(logWarn) $ T.pack $ "VM with VMID " <> show vmid <> " not found."
     _rawVM -> $(logError) "Raw VM is not supported type"
 executeTransactionAction (ConfigureVM vmName vmConfig) = do
