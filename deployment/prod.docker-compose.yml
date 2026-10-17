@@ -117,7 +117,7 @@ services:
     restart: unless-stopped
   grafana:
     profiles: ['app']
-    image: grafana/grafana:12.2.0-17567790421-ubuntu
+    image: labforge-grafana:12.2.0-17567790421-ubuntu
     container_name: labforge-grafana
     restart: unless-stopped
     hostname: grafana
