@@ -700,6 +700,20 @@ deploymentInstanceKey :: DeploymentInstanceData -> Text
 deploymentInstanceKey e = deploymentInstanceDataOwnerId e <> "-" <>
   (T.pack . show . (fromIntegral :: (Integral a) => a -> Int) . fromSqlKey . deploymentInstanceDataParent) e
 
+callInstanceCheck :: Text -> BearerWrapper -> AppT ()
+callInstanceCheck instanceKey (BearerWrapper token) = do
+  ~t@ActiveToken { .. } <- requireToken token
+  d <- runDB $ get (DeploymentInstanceDataKey instanceKey)
+  case d of
+    Nothing                                -> sendJSONError err404 (JSONError "notFound" "Instance not found" Null)
+    (Just (DeploymentInstanceData { .. })) -> do
+      isAdministrator <- isDeploymentTemplateAdministrator t deploymentInstanceDataParent
+      if not isAdministrator then sendJSONError err403 (JSONError "notOwner" "You're not owner of template!" Null)
+      else do
+        jobserviceEnv <- asks $ getEnvFor JobserviceAPI
+        _ <- withTokenVariable'' $ \t -> defaultRetryClient jobserviceEnv (J.insertJobserviceMessage (JobserviceTask (Just $ "autocheck-" <> instanceKey) (Just JobserviceMessageMeta {targetUserId=Just deploymentInstanceDataOwnerId, actionGroup=Nothing, authorId=tokenUUID, templateId=(fromIntegral . fromSqlKey) deploymentInstanceDataParent, deploymentId=instanceKey}) (JobserviceRunChecks)) (BearerWrapper t))
+        pure ()
+
 callInstanceDestroy :: Text -> BearerWrapper -> AppT ()
 callInstanceDestroy instanceKey (BearerWrapper token) = do
   ~t@ActiveToken { .. } <- requireToken token
@@ -1259,3 +1273,4 @@ deploymentServer = getPagedTemplates
   :<|> callGroupCheck
   :<|> getDeploymentGroupResults
   :<|> getAccessibleDeploymentsNames
+  :<|> callInstanceCheck

@@ -62,3 +62,4 @@ type DeploymentAPI = "api" :> "deployment" :> "templates" :> QueryParam "page" I
   :<|> "api" :> "deployment" :> "deployments" :> DeploymentTemplateCapture :> "check" :> "group" :> QueryParam "group" Text :> AuthHeader :> Get '[JSON] ()
   :<|> "api" :> "deployment" :> "deployments" :> "results" :> QueryParam "deploymentId" Int :> QueryParam "groupId" Text :> AuthHeader :> Get '[JSON] [DeploymentExportedCriterion]
   :<|> "api" :> "deployment" :> "deployments" :> "names" :> AuthHeader :> Get '[JSON] [M.Map String Value]
+  :<|> "api" :> "deployment" :> "instances" :> DeploymentInstanceCapture :> "check" :> AuthHeader :> Get '[JSON] ()

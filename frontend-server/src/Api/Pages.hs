@@ -1194,7 +1194,10 @@ instancePage dID t Nothing = do
                      $of Nothing
                        <span> -
                      $of (Just v)
-                       <span> #{v}
+                       $if v == -1
+                         <span> Ошибка проверки
+                       $else
+                         <span> #{v}
   $case instanceDeployConfig
     $of (Just deployConfig)
       <div x-data="{ open: false }">

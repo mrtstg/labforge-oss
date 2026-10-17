@@ -57,7 +57,7 @@ checkStands = do
   templatesWithChecks <- runDB $ selectList [ DeploymentTemplateDataChecks !=. [] ] []
   forM_ templatesWithChecks $ \(Entity t (DeploymentTemplateData { deploymentTemplateDataCheckPolicy = DeploymentCheckPolicy { .. }})) -> do
     reqTs <- getUnixIntTime
-    if deploymentCheckActivityWindow == 0 then $(logInfo) $ "Skipping deployment " <> (T.pack . show . fromIntegral . fromSqlKey $ t) else do
+    if deploymentCheckActivityWindow == 0 then pure () else do
       uncheckedInstances <- runDB $ selectList [ DeploymentInstanceDataLastCheckUpdateTime <=. reqTs - deploymentCheckDelay, DeploymentInstanceDataLastAccessedTime >=. reqTs - deploymentCheckActivityWindow, DeploymentInstanceDataParent ==. t ] []
       unless (null uncheckedInstances) $ do
         $(logInfo) $ T.pack $ "Found " <> show (length uncheckedInstances) <> " unchecked instances."

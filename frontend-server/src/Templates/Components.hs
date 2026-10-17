@@ -72,6 +72,15 @@ genericInstanceActionFormData = [shamlet|
       snapname: "",
       mask: "",
       sendRequest() {
+        if (this.action == "check") {
+          let url = "/api/deployment/instances/" + instanceId + "/" + this.action
+          fetch(url).then(r => {
+            unwrapError(r, () => { this.addNotification("Отправлен запрос на проверку стенда") }, (e) => this.addNotification(e))
+          }).catch(err => {
+            this.addNotification("Ошибка: " + err)
+            console.log(err);
+          });
+        }
         if (this.snapname.length > 0 && (this.action == "makesnap" || this.action == "delsnap" || this.action == "rollback")) {
           let url = "/api/deployment/instances/" + instanceId + "/snapshot?snapname=" + encodeURIComponent(this.snapname) + "&mask=" + encodeURIComponent(this.mask) + (this.action == "delsnap" ? "&delete" : "") + (this.action == "rollback" ? "&rollback" : "")
           fetch(url).then(r => {
@@ -166,6 +175,7 @@ genericInstanceActionForm instanceKey = [shamlet|
         <option value=makesnap> Сделать снапшот
         <option value=delsnap> Удалить снапшот
         <option value=rollback> Откатить стенды
+        <option value=check> Запустить проверку
   <template *{[("x-if", "action == 'rollback' || action == 'makesnap' || action == 'delsnap'")]}>
     <div>
       <label .label> Маска действия

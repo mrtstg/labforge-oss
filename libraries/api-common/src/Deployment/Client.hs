@@ -40,6 +40,8 @@ module Deployment.Client
   , getUserOwnedDeployments
   , callGroupCheck
   , getDeploymentGroupResults
+  , getAccessibleDeploymentsNames
+  , callInstanceCheck
   ) where
 
 import           Data.Proxy
@@ -90,4 +92,5 @@ getPagedTemplates
   :<|> getUserOwnedDeployments
   :<|> callGroupCheck
   :<|> getDeploymentGroupResults
-  :<|> getAccessibleDeploymentsNames = client api
+  :<|> getAccessibleDeploymentsNames
+  :<|> callInstanceCheck = client api
