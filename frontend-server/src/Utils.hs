@@ -66,6 +66,7 @@ unpackPage :: Maybe Int -> Int
 unpackPage = max 1 . fromMaybe 1
 
 describeJobserviceTaskKind :: JobserviceMessage -> Text
+describeJobserviceTaskKind (JobserviceRunChecks {}) = "Выполнение проверки стенда"
 describeJobserviceTaskKind (JobserviceAllocateNode {}) = "Выделение данных развертывания"
 describeJobserviceTaskKind (JobserviceUpdateUsedImages {}) = "Обновление кеша использованных образов"
 describeJobserviceTaskKind (JobserviceDeployInstance {}) = "Развертывание стенда"

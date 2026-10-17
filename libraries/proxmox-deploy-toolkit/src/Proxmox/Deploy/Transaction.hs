@@ -33,6 +33,7 @@ import           Data.Aeson                               (Value (..))
 import           Data.Either
 import           Data.Functor.Identity
 import           Data.List                                (isInfixOf, nub)
+import qualified Data.List                                as L
 import           Data.Map                                 (Map)
 import qualified Data.Map                                 as M
 import           Data.Maybe
@@ -52,6 +53,7 @@ import qualified Proxmox.Deploy.Models.Transaction        as TS
 import           Proxmox.Deploy.Ssl
 import           Proxmox.Deploy.Types
 import           Proxmox.Models
+import           Proxmox.Models.Agent
 import           Proxmox.Models.Cluster
 import           Proxmox.Models.Network
 import           Proxmox.Models.SDNNetwork
@@ -118,7 +120,7 @@ bridgeDestroyedOrPending bridgeName (ProxmoxNetworkResponse {proxmoxNetworkChang
 
 -- looks up for transaction data and deploy config for vmid
 getVMID :: String -> TransactionData -> DeployConfig -> Maybe Int
-getVMID vmName (TransactionData vmIDMap) (DeployConfig {deployVMs=vms }) = do
+getVMID vmName (TransactionData vmIDMap _) (DeployConfig {deployVMs=vms }) = do
   case M.lookup vmName vmIDMap of
     (Just vmid) -> Just vmid
     Nothing -> case filter ((==vmName) . configVMName) vms of
@@ -222,17 +224,17 @@ applySDNWrapper reloadFunction = do
 executeTransactionAction :: TransactionAction -> StatefulTransactionT ()
 executeTransactionAction (AssignVMID vmName) = do
   (TransactionState { .. }) <- get
-  (TransactionData vmIDMap) <- transactionDataGetF
+  (TransactionData vmIDMap cmds) <- transactionDataGetF
   case M.lookup vmName vmIDMap of
     (Just _) -> $(logWarn) $ T.pack $ "VM " <> vmName <> " already has allocated VMID. Skipping."
     Nothing -> do
       vmid <- transactionAllocateVMIDF
-      let ntData = TransactionData (M.insert vmName vmid vmIDMap)
+      let ntData = TransactionData (M.insert vmName vmid vmIDMap) cmds
       () <- transactionDataSetF ntData
       return ()
 executeTransactionAction (UnassignVMID vmName) = do
   (TransactionState { .. }) <- get
-  d@(TransactionData vmIDMap) <- transactionDataGetF
+  d@(TransactionData vmIDMap _) <- transactionDataGetF
   case M.lookup vmName vmIDMap of
     Nothing -> $(logWarn) $ T.pack $ "VM " <> vmName <> " has no allocated VMID. Skipping."
     (Just _) -> do
@@ -507,6 +509,70 @@ executeTransactionAction (AllocateDisk vmName diskConfig) = do
             (Right False) -> throwError (AllocationFailed vmName diskConfig)
             _             -> pure ()
         _anyOther -> $(logWarn) $ T.pack $ "VM with VMID " <> show vmid <> " not found."
+executeTransactionAction (WriteFile vmName fileReq') = do
+  let fileReq = encodeFileRequest fileReq'
+  (TransactionState { transactionDeployConfig = deployConfig,.. }) <- get
+  data' <- transactionDataGetF
+  case getVMID vmName data' deployConfig of
+    Nothing -> $(logWarn) $ T.pack $ "VM " <> vmName <> " has no allocated VMID"
+    (Just vmid) -> do
+      vms <- defaultRetryClient' transactionProxmoxState getClusterVMs >>= defaultClientErrorWrapper
+      case findQEMUResourceById vmid vms of
+        (Just (QEMUResource { .. })) -> do
+          $(logInfo) "Checking is agent is present and running"
+          agentInfo' <- defaultRetryClient' transactionProxmoxState (getAgentInfo resourceNode vmid)
+          case agentInfo' of
+            (Left e) -> $(logError) $ T.pack $ vmName <> " agent check error: " <> show e
+            (Right (ProxmoxResponse { proxmoxData = agentInfo })) -> do
+              case agentInfo of
+                Nothing -> $(logWarn) $ "QEMU agent is not running on server"
+                (Just _) -> do
+                  -- TODO: check enabled commands
+                  _ <- defaultRetryClient' transactionProxmoxState (postAgentFile resourceNode resourceVMID fileReq) >>= defaultClientErrorWrapper
+                  pure ()
+        _anyOther -> $(logWarn) $ T.pack $ "VM with VMID " <> show vmid <> " not found."
+executeTransactionAction (ExecuteCommand vmName TransactionCommand {commandStdin=commandStdin, commandId=commandId', commandArgs=commandArgs}) = do
+  (TransactionState { transactionDeployConfig = deployConfig,.. }) <- get
+  data' <- transactionDataGetF
+  let vmConfig = L.find ((== vmName) . configVMName) (deployVMs deployConfig)
+  case vmConfig of
+    Nothing -> $(logWarn) $ T.pack $ "VM " <> vmName <> " is not found in deploy config"
+    (Just (TemplatedConfigVM { .. })) -> do
+      let templateConfig = L.find ((==configVMParentTemplate) . configTemplateName) (deployTemplates deployConfig)
+      case templateConfig of
+        Nothing -> $(logWarn) $ T.pack $ "VM template " <> configVMParentTemplate <> " is not found in deploy config"
+        (Just (ConfigTemplate {configTemplateEnvPath=envPath, configTemplateDefaultEnv=env})) -> do
+          let joinedEnv = map (\(k, v) -> k <> "=" <> v) $ M.toList env
+          case getVMID vmName data' deployConfig of
+            Nothing -> $(logWarn) $ T.pack $ "VM " <> vmName <> " has no allocated VMID"
+            (Just vmid) -> do
+              vms <- defaultRetryClient' transactionProxmoxState getClusterVMs >>= defaultClientErrorWrapper
+              case findQEMUResourceById vmid vms of
+                (Just (QEMUResource { .. })) -> do
+                  $(logInfo) "Checking is agent is present and running"
+                  agentInfo' <- defaultRetryClient' transactionProxmoxState (getAgentInfo resourceNode vmid)
+                  case agentInfo' of
+                    (Left e) -> $(logError) $ T.pack $ vmName <> " agent check error: " <> show e
+                    (Right (ProxmoxResponse { proxmoxData = agentInfo })) -> do
+                      case agentInfo of
+                        Nothing -> $(logWarn) $ "QEMU agent is not running on server"
+                        (Just _) -> do
+                          -- TODO: check enabled commands
+                          let command = (if null joinedEnv then [] else envPath:joinedEnv) ++ commandArgs
+                          $(logInfo) $ T.pack $ "Running command " <> show command
+                          let req = ProxmoxExecRequest {execInputData=if null commandStdin then Nothing else Just commandStdin, execCommand=command}
+                          (ProxmoxResponse { proxmoxData = (ProxmoxPIDWrapper pid) }) <- defaultRetryClient' transactionProxmoxState (postAgentExec resourceNode resourceVMID req) >>= defaultClientErrorWrapper
+                          case commandId' of
+                            Nothing -> pure ()
+                            (Just commandId) -> do
+                              r <- defaultRetryClient' transactionProxmoxState (waitAgentExec resourceNode resourceVMID pid 30_000_000) >>= defaultClientErrorWrapper
+                              case r of
+                                (Left e) -> $(logError) $ "Command result retrieve error: " <> T.pack e
+                                (Right res) -> do
+                                  oldState <- transactionDataGetF
+                                  transactionDataSetF (oldState { transactionCommandResults = M.insert commandId res (transactionCommandResults oldState) })
+                _anyOther -> $(logWarn) $ T.pack $ "VM with VMID " <> show vmid <> " not found."
+    _rawVM -> $(logError) "Raw VM is not supported type"
 executeTransactionAction (ConfigureVM vmName vmConfig) = do
   (TransactionState { transactionDeployConfig = deployConfig,.. }) <- get
   data' <- transactionDataGetF
@@ -640,11 +706,12 @@ executeTransactionAction _ = do
   $(logInfo) "This stage is not supported now."
   pure ()
 
-executeTransaction :: StatefulTransactionT ()
+executeTransaction :: StatefulTransactionT TransactionData
 executeTransaction = do
   (TransactionState { .. }) <- get
   case transactionActions of
-    [] -> pure ()
+    [] -> do
+      transactionDataGetF
     (action:stages) -> do
       $(logInfo) $ T.pack $ "Executing stage " <> show action
       () <- executeTransactionAction action
@@ -757,7 +824,7 @@ planTransactionActions stages bridges sdnZones sdnNetworks storages vmMap state'
     (TransactionState { transactionDeployConfig = deployConfig@(DeployConfig { deployTemplates = vmTemplates, deployParameters = DeployParams { deployNodeName = deployNodeName }, deployAgent = deployAgent }), .. }) <- get
     data' <- transactionDataGetF
     case filter ((==) parentTemplateName . configTemplateName) vmTemplates of
-      [] -> throwError (TemplateNotFound (ConfigTemplate {configTemplateName = parentTemplateName, configTemplateID = 0 }))
+      [] -> throwError (TemplateNotFound (ConfigTemplate {configTemplateName = parentTemplateName, configTemplateID = 0, configTemplateDefaultEnv = M.empty, configTemplateEnvPath = "" }))
       (ConfigTemplate { configTemplateID = templateID }:_) -> do
         when (isJust vmStorage) $ do
           case vmStorage of
@@ -853,6 +920,10 @@ planTransactionActions stages bridges sdnZones sdnNetworks storages vmMap state'
   helper ((TS.VMRunning vm):ts) acc = do
     actions <- genericPowerFunction VM.VMRunning vm
     helper ts (actions ++ acc)
+  helper ((TS.CommandExecuted vm cmd):ts) acc = do
+    helper ts (ExecuteCommand vm cmd:acc)
+  helper ((TS.FileExists vm fs):ts) acc = do
+    helper ts (WriteFile vm fs:acc)
 
 genericPowerFunction :: VM.ProxmoxVMStatus -> ConfigVM -> StatefulTransactionT [TransactionAction]
 genericPowerFunction targetStatus vmConfig = do

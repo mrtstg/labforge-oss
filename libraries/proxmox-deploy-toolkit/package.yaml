@@ -1,5 +1,5 @@
 name:                proxmox-deploy-toolkit
-version:             0.1.3.11
+version:             0.1.3.13
 github:              "learnew2/proxmox-deploy-toolkit"
 license:             GPL-3.0-or-later
 author:              "Ilya Zamaratskikh"
@@ -33,6 +33,8 @@ dependencies:
 - exceptions == 0.10.5
 - uri-encode == 1.5.0.7
 - time == 1.12.2
+- stm == 2.5.1.0
+- servant-multipart == 0.12.1
 - proxmox-api
 - proxmox-fs-agent-api
 

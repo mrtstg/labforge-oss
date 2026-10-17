@@ -27,7 +27,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         entryFileNames: '[name].js',
-        assetFileNames: '[name].css'
+        assetFileNames: '[name][extname]'
       }
     }
   }

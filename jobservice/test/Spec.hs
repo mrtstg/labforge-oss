@@ -269,6 +269,14 @@ deliveryTests redisPort amqpPort = do
                 ]
           ("GET", ["api", "deployment", "deployments"]) ->
             respond $ responseLBS status200 [("Content-Type", "application/json")] "{\"pageSize\":100,\"total\":0,\"objects\":[]}"
+          ("GET", ["api", "deployment", "deployments", "1"]) ->
+            respond $ responseLBS status200 [("Content-Type", "application/json")] $ encode $ object
+              [ "id" .= (1 :: Int), "owner" .= ("user" :: T.Text), "title" .= ("test" :: T.Text)
+              , "vms" .= ([] :: [Value]), "availableVMs" .= ([] :: [T.Text])
+              , "networks" .= ([] :: [Value]), "hiddenFor" .= ([] :: [T.Text])
+              , "snapshot" .= object ["useAny" .= False, "deleteAny" .= False]
+              , "criterions" .= ([] :: [Value]), "checkPolicy" .= object []
+              ]
           ("PATCH", _) -> do
             atomically $ modifyTVar' patches (+1)
             missing <- readTVarIO missingStand
@@ -345,12 +353,24 @@ deliveryTests redisPort amqpPort = do
         deliver "malformed" "not-json"
         deliver "invalid metadata" $ encode $ JobserviceTask Nothing Nothing JobserviceDeployInstance
         let messages = [JobserviceAllocateNode, JobserviceDeployInstance, JobserviceDestroyInstance,
-                        JobservicePower True "*", JobserviceSnapshot "test" False "*" "", JobserviceRollback "test" "*"]
+                        JobservicePower True "*", JobserviceSnapshot "test" False "*" "", JobserviceRollback "test" "*", JobserviceRunChecks]
         forM_ (zip [1..] messages) $ \(n :: Int, message) -> do
           let key = "matrix-" <> T.pack (show n)
           deliver (show message) $ job (Just key) message
           saved <- readTVarIO statuses
           checkTest "handler terminal outcome recorded" $ (key, if message == JobserviceDestroyInstance then "completed" else "failed") `elem` saved
+        atomically $ writeTVar existingConfig True
+        deliver "checks without criteria finish successfully" $ job (Just "checks-empty") JobserviceRunChecks
+        readTVarIO statuses >>= checkTest "empty checks complete" . elem ("checks-empty", "completed")
+        atomically $ writeTVar existingConfig False >> writeTVar cancelNext True
+        deliver "cancelled checks skip handler" $ job (Just "checks-cancelled") JobserviceRunChecks
+        readTVarIO statuses >>= checkTest "checks cancellation recorded" . elem ("checks-cancelled", "cancelled")
+        atomically $ writeTVar cancelNext False >> writeTVar slowReads True
+        beforeCheckTimeout <- readTVarIO patches
+        deliver "checks execution timeout" $ job (Just "checks-timeout") JobserviceRunChecks
+        readTVarIO statuses >>= checkTest "checks execution deadline records failure" . elem ("checks-timeout", "failed")
+        readTVarIO patches >>= checkTest "checks timeout preserves deployment state" . (==beforeCheckTimeout)
+        atomically $ writeTVar slowReads False
         -- Allocation must never enqueue deployment for an already started or failed stand.
         forM_ ["deployed", "deploying", "destroying", "failed"] $ \state ->
           forM_ [False, True] $ \configured -> do
@@ -376,11 +396,12 @@ deliveryTests redisPort amqpPort = do
         deliver "task without key" $ job Nothing $ JobserviceSnapshot "test" False "*" ""
         deliver "image update without key" $ encode $ JobserviceTask Nothing Nothing JobserviceUpdateUsedImages
         -- A duplicate waiting for a live owner times out without changing that owner's stand.
-        forM_ [JobserviceDeployInstance, JobservicePower True "*", JobserviceSnapshot "test" False "*" "", JobserviceRollback "test" "*"] $ \message -> do
+        forM_ [JobserviceDeployInstance, JobservicePower True "*", JobserviceSnapshot "test" False "*" "", JobserviceRollback "test" "*", JobserviceRunChecks] $ \message -> do
           let kind = case message of
                 JobservicePower {} -> PowerLock
                 JobserviceSnapshot {} -> SnapshotLock
                 JobserviceRollback {} -> SnapshotLock
+                JobserviceRunChecks {} -> CheckLock
                 _ -> GenericLock
               key = BS.pack $ T.unpack $ jobserviceLockKey kind $ deploymentId meta
           void $ R.runRedis redis $ R.setex key 10 "other-owner"

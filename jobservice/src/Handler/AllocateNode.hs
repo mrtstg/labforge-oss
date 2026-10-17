@@ -166,6 +166,7 @@ allocateNode (env, msg) m@(JobserviceMessageMeta { .. }) = do
                                   , patchInstanceState=Nothing
                                   , patchInstanceNetworkMap=Just namesMap
                                   , patchInstanceDeployConfig=Just deployConfig
+                                  , patchInstanceCriterions=Nothing
                                   }
                                 patchRes <- withTokenVariable $ \t ->
                                   defaultRetryClientC deploymentEnv (D.patchDeploymentInstance deploymentId patch (BearerWrapper t))

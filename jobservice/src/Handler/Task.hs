@@ -41,6 +41,7 @@ import qualified Deployment.Client            as D
 import           Deployment.Models.Deployment (DeploymentStatus(..), DeploymentInstance(instanceState))
 import           GHC.Clock                    (getMonotonicTimeNSec)
 import           Handler.AllocateNode
+import           Handler.Checks               (jobserviceRunChecks)
 import           Handler.Deployment
 import           Handler.ImageUsage
 import           Handler.Power
@@ -144,6 +145,8 @@ dispatch active begin msg env (JobserviceTask _ meta task) = case (meta, task) o
     withLock (jobserviceLockKey SnapshotLock dId) $ begin >> jobserviceSnapshot m name delete mask comment
   (Just m@JobserviceMessageMeta { deploymentId = dId }, JobserviceRollback name mask) ->
     withLock (jobserviceLockKey SnapshotLock dId) $ begin >> jobserviceRollback m name mask
+  (Just m@JobserviceMessageMeta { deploymentId = dId }, JobserviceRunChecks {}) ->
+    withLock (jobserviceLockKey CheckLock dId) $ begin >> jobserviceRunChecks m
   _ -> liftIO $ throwIO $ userError $ "Invalid task format: " <> show task
 
 reportFailure :: Maybe JobserviceMessageMeta -> Text -> AppT ()

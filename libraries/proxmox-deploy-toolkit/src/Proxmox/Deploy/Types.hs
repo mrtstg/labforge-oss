@@ -12,17 +12,23 @@ GNU General Public License for more details.
 
 You should have received a copy of the GNU General Public License
 along with this program; if not, see <http://www.gnu.org/licenses>. -}
-{-# LANGUAGE DeriveGeneric #-}
+{-# LANGUAGE DeriveGeneric     #-}
+{-# LANGUAGE OverloadedStrings #-}
 module Proxmox.Deploy.Types (TransactionData(..)) where
 
 import           Data.Aeson
-import qualified Data.Map     as M
+import qualified Data.Map             as M
 import           GHC.Generics
+import           Proxmox.Models.Agent
 
 data TransactionData = TransactionData
-  { transactionIDMap :: !(M.Map String Int)
+  { transactionIDMap          :: !(M.Map String Int)
+  , transactionCommandResults :: !(M.Map String ProxmoxExecResponse)
   } deriving (Show, Eq, Generic)
 
 instance FromJSON TransactionData where
+  parseJSON = withObject "TransactionData" $ \v -> TransactionData
+    <$> v .:? "transactionIDMap" .!= M.empty
+    <*> v .:? "transactionCommandResults" .!= M.empty
 
 instance ToJSON TransactionData where

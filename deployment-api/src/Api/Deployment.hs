@@ -2,16 +2,16 @@
 
 This program is free software; you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
-the Free Software Foundation; either version 3 of the License:<|> or
+the Free Software Foundation; either version 3 of the License, or
 (at your option) any later version.
 
-This program is distributed in the hope that it will be useful:<|>
+This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 GNU General Public License for more details.
 
 You should have received a copy of the GNU General Public License
-along with this program; if not:<|> see <http://www.gnu.org/licenses>. -}
+along with this program; if not, see <http://www.gnu.org/licenses>. -}
 {-# LANGUAGE DataKinds          #-}
 {-# LANGUAGE NumericUnderscores #-}
 {-# LANGUAGE OverloadedStrings  #-}
@@ -45,7 +45,8 @@ import           Data.Aeson
 import           Data.Either                              (fromRight, isLeft)
 import           Data.Functor                             ((<&>))
 import           Data.List                                (find, intercalate,
-                                                           nub, sort, sortOn)
+                                                           nub, sort, sortOn,
+                                                           (\\))
 import qualified Data.Map                                 as M
 import           Data.Maybe
 import           Data.Ord                                 (Down (..))
@@ -73,6 +74,7 @@ import           Proxmox.Deploy.Models.Config.Template
 import           Proxmox.Deploy.Models.Config.VM
 import           Proxmox.Deploy.Ssl
 import           Proxmox.Models
+import           Proxmox.Models.Agent
 import           Proxmox.Models.Cluster
 import           Proxmox.Models.Network
 import           Proxmox.Models.Snapshot
@@ -127,7 +129,7 @@ getTemplateNameList :: [Text] -> BearerWrapper -> AppT [ConfigTemplate]
 getTemplateNameList names (BearerWrapper token) = do
   _ <- requireManyRealmRoles token [[templateAdminRole], [templateReadRole]]
   templates <- runDB $ selectList [MachineTemplateDataName <-. names] []
-  return $ map (\(Entity k (MachineTemplateData { .. })) -> ConfigTemplate {configTemplateID=(fromIntegral . fromSqlKey) k, configTemplateName=T.unpack machineTemplateDataName}) templates
+  return $ map (\(Entity k (MachineTemplateData { .. })) -> ConfigTemplate {configTemplateID=(fromIntegral . fromSqlKey) k, configTemplateName=T.unpack machineTemplateDataName, configTemplateEnvPath=T.unpack machineTemplateDataEnvPath, configTemplateDefaultEnv=machineTemplateDataEnv}) templates
 
 getPagedTemplates :: Maybe Int -> BearerWrapper -> AppT (PagedResponse [ConfigTemplate])
 getPagedTemplates pageN (BearerWrapper token) = do
@@ -138,7 +140,7 @@ getPagedTemplates pageN (BearerWrapper token) = do
   pure $ PagedResponse
     { responseTotal=totalTemplates
     , responsePageSize=pageSize
-    , responseObjects=map (\e -> ConfigTemplate {configTemplateName=(T.unpack . machineTemplateDataName . entityVal) e, configTemplateID=(fromIntegral . fromSqlKey . entityKey) e}) tmpls
+    , responseObjects=map (\(Entity k (MachineTemplateData { .. })) -> ConfigTemplate {configTemplateID=(fromIntegral . fromSqlKey) k, configTemplateName=T.unpack machineTemplateDataName, configTemplateEnvPath=T.unpack machineTemplateDataEnvPath, configTemplateDefaultEnv=machineTemplateDataEnv}) tmpls
     }
 
 deleteTemplate :: Int -> BearerWrapper -> AppT ()
@@ -147,7 +149,7 @@ deleteTemplate templateID (BearerWrapper token) = do
   template' <- runDB $ get (MachineTemplateDataKey . fromIntegral $ templateID)
   case template' of
     Nothing -> sendJSONError err404 (JSONError "notFound" "Template not found" Null)
-    (Just (MachineTemplateData templateName)) -> do
+    (Just (MachineTemplateData {machineTemplateDataName=templateName})) -> do
       jobEnv <- asks $ getEnvFor JobserviceAPI
       images <- withTokenVariable'' $ \t -> defaultRetryClientC jobEnv (getHeldImages (BearerWrapper t))
       if T.unpack templateName `elem` images then do
@@ -161,7 +163,7 @@ createTemplate (ConfigTemplate { .. }) (BearerWrapper token) = do
   _ <- requireRealmRoles token [templateAdminRole]
   paramsTaken <- runDB $ exists ([MachineTemplateDataId ==. (toSqlKey . fromIntegral) configTemplateID] ||. [MachineTemplateDataName ==. T.pack configTemplateName])
   if paramsTaken then sendJSONError err400 (JSONError "badRequest" "Template name or ID is taken" Null) else do
-    _ <- runDB $ insertKey ((MachineTemplateDataKey . fromIntegral) configTemplateID) (MachineTemplateData (T.pack configTemplateName))
+    _ <- runDB $ insertKey ((MachineTemplateDataKey . fromIntegral) configTemplateID) (MachineTemplateData (T.pack configTemplateName) (T.pack configTemplateEnvPath) configTemplateDefaultEnv)
     pure ()
 
 deployTemplatesAdmin = "deployment-admin"
@@ -187,6 +189,8 @@ processTemplates templates hiddenGroups = map (\(e, g) -> DeploymentTemplate
   , templateAvaiableVMs=(deploymentTemplateDataAvailableVMs . entityVal) e
   , templateHiddenFor=map (deploymentTemplateHideGroup . entityVal) g
   , templateSnapshotPolicy=(deploymentTemplateDataSnapshotPolicy . entityVal) e
+  , templateCriterions=(deploymentTemplateDataChecks . entityVal) e
+  , templateCheckPolicy=(deploymentTemplateDataCheckPolicy . entityVal) e
   }) (zip templates hiddenGroups)
 
 getUserOwnedDeployments :: Text -> Maybe Int -> BearerWrapper -> AppT (PagedResponse [DeploymentTemplate])
@@ -206,6 +210,13 @@ getUserOwnedDeployments userUUID pageN (BearerWrapper token) = do
     , responseTotal=templatesTotal
     }
 
+getAccessibleDeploymentsNames :: BearerWrapper -> AppT [M.Map String Value]
+getAccessibleDeploymentsNames (BearerWrapper token) = do
+  ~t@(ActiveToken { .. }) <- requireManyRealmRoles token [[deployTemplatesAdmin]]
+  let filters = templateSearchFilter t
+  templates <- runDB $ selectList filters [Desc DeploymentTemplateDataId]
+  pure $ map (\(Entity (DeploymentTemplateDataKey k) (DeploymentTemplateData { .. })) -> M.fromList [("id", Number . fromIntegral $ k), ("title", String deploymentTemplateDataTitle)]) templates
+
 getPagedDeploymentTemplates :: Maybe Int -> BearerWrapper -> AppT (PagedResponse [DeploymentTemplate])
 getPagedDeploymentTemplates pageN (BearerWrapper token) = do
   ~t@(ActiveToken { .. }) <- requireManyRealmRoles token [[deployTemplatesAdmin], [deployTemplatesCreator]]
@@ -220,8 +231,32 @@ getPagedDeploymentTemplates pageN (BearerWrapper token) = do
     , responseTotal=templatesTotal
     }
 
-isNetworksDeclared :: DeploymentCreate -> Either ([String], [String]) ()
-isNetworksDeclared (DeploymentCreate { .. }) = do
+data CriterionValidationError = MissingVM [String] | RepeatingTitle [String] | EmptyScripts | EmptyTitles | EmptyVM
+
+isCriterionsDeclared :: [ConfigVM] -> [DeploymentCriterion] -> Maybe CriterionValidationError
+isCriterionsDeclared vms criterions = do
+  let vmNames = map (T.pack . configVMName) vms
+  let criterionsTargets = map deploymentCriterionRunOn criterions
+  if any ((==0) . T.length) criterionsTargets then Just EmptyVM else do
+    let criterionsNames' = map deploymentCriterionName criterions
+    if any ((==0) . T.length) criterionsNames' then Just EmptyTitles else do
+      if any ((==0) . T.length . deploymentCriterionScript) criterions then Just EmptyScripts else do
+        let criterionsNames = nub (criterionsNames' \\ nub criterionsNames')
+        case (nub $ filter (`notElem` vmNames) criterionsTargets, criterionsNames) of
+          ([], []) -> Nothing
+          (a, [])  -> (Just . MissingVM . map T.unpack) a
+          (_, b)   -> (Just . RepeatingTitle . map T.unpack) b
+
+
+createCriterionError :: CriterionValidationError -> JSONError
+createCriterionError (MissingVM targets) = JSONError "invalidCriterions" "Unknown run targets" (object ["message" .= String ("Неизвестные VM для запуска проверки: " <> T.pack (intercalate ", " targets))])
+createCriterionError (RepeatingTitle titles) = JSONError "invalidCriterions" "Repeating criterion titles" (object ["message" .= String ("Повторяющиеся критерии: " <> T.pack (intercalate ", " titles))])
+createCriterionError EmptyScripts = JSONError "invalidCriterions" "Some scripts are empty" (object ["message" .= String "Не все скрипты проверки заполнены"])
+createCriterionError EmptyVM = JSONError "invalidCriterions" "Some check targets are empty" (object ["message" .= String "Не все целевые машины заполнены в схеме проверки"])
+createCriterionError EmptyTitles = JSONError "invalidCriterions" "Some check targets are empty" (object ["message" .= String "Не все названия критериев заполнены в схеме проверки"])
+
+isNetworksDeclared :: [ConfigNetwork] -> [ConfigVM] -> Either ([String], [String]) ()
+isNetworksDeclared reqNetworks reqVMs = do
   let declaredNets = map configNetworkName reqNetworks
   let vmNets = nub $ foldMap (map configVMNetworkName . fromMaybe [] . configVMNetworks) reqVMs
   case (filter (`notElem` declaredNets) vmNets, filter (`notElem` vmNets) declaredNets) of
@@ -229,7 +264,7 @@ isNetworksDeclared (DeploymentCreate { .. }) = do
     (a, b)   -> Left (a, b)
 
 createNetworkDeclareError :: ([String], [String]) -> JSONError
-createNetworkDeclareError ([], []) = JSONError "invalidNetworks" "Internal server error" (object ["message" .= String "Внутренняя ошибка проверка сетей."])
+createNetworkDeclareError ([], []) = JSONError "invalidNetworks" "Internal server error" (object ["message" .= String "Внутренняя ошибка проверки сетей."])
 createNetworkDeclareError ([], overdeclaredNetworks) = JSONError "invalidNetworks" "Some networks is declared, but not used" (object [ "message" .= String ("В стенде объявлены лишние сети: " <> T.pack (intercalate ", " overdeclaredNetworks))])
 createNetworkDeclareError (missingNetworks, []) = JSONError "invalidNetworks" "Not all networks are declared" (object [ "message" .= String ("В стенде используются необьявленные сети: " <> T.pack (intercalate ", " missingNetworks))])
 createNetworkDeclareError (missingNetworks, overdeclaredNetworks) = JSONError "invalidNetworks" "Configuration contains not declared and not used networks" (object [ "message" .= String ("В стенде объявлены лишние сети: " <> T.pack (intercalate ", " overdeclaredNetworks) <> "\nВ стенде используются необьявленные сети: " <> T.pack (intercalate ", " missingNetworks))])
@@ -240,9 +275,10 @@ createDeploymentTemplate p@(DeploymentCreate { .. }) (BearerWrapper token) = do
   if isNothing tokenUUID then sendJSONError err401 (JSONError "invalidToken" "Token has no UUID" Null) else do
     titleTaken <- runDB $ exists [ DeploymentTemplateDataTitle ==. reqTitle ]
     if titleTaken then sendJSONError err400 (JSONError "titleTaken" "Title is not unique" (object [ "message" .= String "Название шаблона занято" ])) else do
-      case isNetworksDeclared p of
-        (Left e) -> sendJSONError err400 (createNetworkDeclareError e)
-        (Right _) -> do
+      case (isNetworksDeclared reqNetworks reqVMs, isCriterionsDeclared reqVMs reqCriterions) of
+        (Left e, _) -> sendJSONError err400 (createNetworkDeclareError e)
+        (_, Just e) -> sendJSONError err400 (createCriterionError e)
+        (Right _, Nothing) -> do
           _ <- runDB $ insert
             (DeploymentTemplateData
             { deploymentTemplateDataVms=reqVMs
@@ -251,6 +287,12 @@ createDeploymentTemplate p@(DeploymentCreate { .. }) (BearerWrapper token) = do
             , deploymentTemplateDataExistingNetworks=reqNetworks
             , deploymentTemplateDataAvailableVMs=reqAvailableVMs
             , deploymentTemplateDataSnapshotPolicy=reqSnapshotPolicy
+            , deploymentTemplateDataChecks=reqCriterions
+            , deploymentTemplateDataCheckPolicy=DeploymentCheckPolicy
+              { deploymentCheckDelay=max 0 (min 31_536_000 (deploymentCheckDelay reqCheckPolicy))
+              , deploymentCheckActivityWindow=max 0 (min 31_536_000 (deploymentCheckActivityWindow reqCheckPolicy))
+              , deploymentCheckShareResults=deploymentCheckShareResults reqCheckPolicy
+              }
             })
           jobEnv <- asks $ getEnvFor JobserviceAPI
           _ <- withTokenVariable'' $ \t -> defaultRetryClientC jobEnv (insertJobserviceMessage' JobserviceUpdateUsedImages {} Nothing (BearerWrapper t))
@@ -277,6 +319,8 @@ getDeploymentTemplate tID (BearerWrapper token) = do
           , templateVMs = deploymentTemplateDataVms
           , templateHiddenFor = groups
           , templateSnapshotPolicy = deploymentTemplateDataSnapshotPolicy
+          , templateCriterions = deploymentTemplateDataChecks
+          , templateCheckPolicy = deploymentTemplateDataCheckPolicy
           }
 
 deleteDeploymentTemplate :: Int -> BearerWrapper -> AppT ()
@@ -298,8 +342,18 @@ deleteDeploymentTemplate tID (BearerWrapper token) = do
           _ <- withTokenVariable'' $ \t -> defaultRetryClientC jobEnv (insertJobserviceMessage' JobserviceUpdateUsedImages {} Nothing (BearerWrapper t))
           pure ()
 
-patchDeploymentTemplate :: Int -> DeploymentCreate -> BearerWrapper -> AppT ()
-patchDeploymentTemplate tID p@(DeploymentCreate { .. }) (BearerWrapper token) = do
+patchDeploymentTemplate :: Int -> DeploymentTemplatePatch -> BearerWrapper -> AppT ()
+patchDeploymentTemplate tID p@(DeploymentTemplatePatch { .. }) (BearerWrapper token) = let
+  generatePatch :: DeploymentTemplatePatch -> [Update DeploymentTemplateData]
+  generatePatch (DeploymentTemplatePatch { .. }) =
+    [ DeploymentTemplateDataTitle =. fromJust patchTemplateTitle | isJust patchTemplateTitle ] <>
+    [ DeploymentTemplateDataVms =. fromJust patchTemplateVMs | isJust patchTemplateVMs ] <>
+    [ DeploymentTemplateDataAvailableVMs =. fromJust patchTemplateAvailableVMs | isJust patchTemplateAvailableVMs ] <>
+    [ DeploymentTemplateDataExistingNetworks =. fromJust patchTemplateNetworks | isJust patchTemplateNetworks ] <>
+    [ DeploymentTemplateDataSnapshotPolicy =. fromJust patchTemplateSnapshotPolicy | isJust patchTemplateSnapshotPolicy ] <>
+    [ DeploymentTemplateDataChecks =. fromJust patchTemplateCriterions | isJust patchTemplateCriterions ] <>
+    [ DeploymentTemplateDataCheckPolicy =. fromJust patchTemplateCheckPolicy | isJust patchTemplateCheckPolicy ]
+  in do
   t <- requireToken token
   let instanceKey = DeploymentTemplateDataKey . fromIntegral $ tID
   template' <- runDB $ exists [DeploymentTemplateDataId ==. instanceKey ]
@@ -307,21 +361,26 @@ patchDeploymentTemplate tID p@(DeploymentCreate { .. }) (BearerWrapper token) = 
     isOwner <- isDeploymentTemplateOwner t instanceKey
     if not isOwner then sendJSONError err403 (JSONError "notOwner" "You're not owner of template!" Null)
     else do
-      titleTaken <- runDB $ exists [ DeploymentTemplateDataTitle ==. reqTitle, DeploymentTemplateDataId !=. instanceKey ]
-      if titleTaken then sendJSONError err400 (JSONError "titleTaken" "Title is not unique" (object [ "message" .= String "Название шаблона занято" ])) else do
-        case isNetworksDeclared p of
-          (Left e) -> sendJSONError err400 (createNetworkDeclareError e)
-          (Right _) -> do
-            runDB $ updateWhere [ DeploymentTemplateDataId ==. instanceKey ]
-              [ DeploymentTemplateDataTitle =. reqTitle
-              , DeploymentTemplateDataVms =. reqVMs
-              , DeploymentTemplateDataAvailableVMs =. reqAvailableVMs
-              , DeploymentTemplateDataExistingNetworks =. reqNetworks
-              , DeploymentTemplateDataSnapshotPolicy =. reqSnapshotPolicy
-              ]
-            jobEnv <- asks $ getEnvFor JobserviceAPI
-            _ <- withTokenVariable'' $ \t -> defaultRetryClientC jobEnv (insertJobserviceMessage' JobserviceUpdateUsedImages {} Nothing (BearerWrapper t))
-            pure ()
+      when (isJust patchTemplateTitle) $ do
+        titleTaken <- runDB $ exists [ DeploymentTemplateDataTitle ==. fromJust patchTemplateTitle, DeploymentTemplateDataId !=. instanceKey ]
+        when titleTaken $ sendJSONError err400 (JSONError "titleTaken" "Title is not unique" (object [ "message" .= String "Название шаблона занято" ]))
+      when (isJust patchTemplateCheckPolicy) $ do
+        let checkPolicy = fromJust patchTemplateCheckPolicy
+        let window = deploymentCheckActivityWindow checkPolicy
+        let delay = deploymentCheckDelay checkPolicy
+        let checkPolicyLimit = 31_536_000
+        when (window < 0 || window > checkPolicyLimit) $ sendJSONError err400 (JSONError "badRequest" "Invalid activity window value" (object [ "message" .= String "Значение окна активности превышает допустимые значения" ]))
+        when (delay < 0 || delay > checkPolicyLimit) $ sendJSONError err400 (JSONError "badRequest" "Invalid check delay value" (object [ "message" .= String "Значение задержки автопроверки превышает допустимые значения" ]))
+        -- TODO: патчинг проверки невозможен без патчинга вмок, починить
+      case (isNetworksDeclared (fromMaybe [] patchTemplateNetworks) (fromMaybe [] patchTemplateVMs), isCriterionsDeclared (fromMaybe [] patchTemplateVMs) (fromMaybe [] patchTemplateCriterions)) of
+        (Left e, _)        -> sendJSONError err400 (createNetworkDeclareError e)
+        (_, Just e)        -> sendJSONError err400 (createCriterionError e)
+        (Right _, Nothing) -> do
+          let patch = generatePatch p
+          runDB $ updateWhere [ DeploymentTemplateDataId ==. instanceKey ] patch
+          jobEnv <- asks $ getEnvFor JobserviceAPI
+          _ <- withTokenVariable'' $ \t -> defaultRetryClientC jobEnv (insertJobserviceMessage' JobserviceUpdateUsedImages {} Nothing (BearerWrapper t))
+          pure ()
 
 requestDeploymentVMID :: Text -> Text -> Maybe Int -> BearerWrapper -> AppT [Int]
 requestDeploymentVMID _ _ Nothing (BearerWrapper token) = do
@@ -480,6 +539,29 @@ requestDeploymentDisplay _ _ _ (BearerWrapper token) = do
 --        case allocRes of
 --          Nothing -> sendJSONError err400 (JSONError "allocationFailure" "Failed to allocate displays" Null)
 --          (Just displays) -> pure displays
+
+callGroupCheck :: Int -> Maybe Text -> BearerWrapper -> AppT ()
+callGroupCheck tID groupName (BearerWrapper token) = do
+  ~t@(ActiveToken { .. }) <- requireToken token
+  case groupName of
+    Nothing -> sendJSONError err400 (JSONError "badRequest" "Group name is not set" Null)
+    (Just "") -> sendJSONError err400 (JSONError "badRequest" "Group name is not set" Null)
+    (Just group) -> do
+      let templateKey = DeploymentTemplateDataKey . fromIntegral $ tID
+      template' <- runDB $ exists [ DeploymentTemplateDataId ==. templateKey ]
+      if not template' then sendJSONError err404 (JSONError "notFound" "Template not found" Null) else do
+        isOwner <- isDeploymentTemplateOperator t templateKey
+        if not isOwner then sendJSONError err403 (JSONError "notOwner" "You're not administrator of template!" Null)
+        else do
+          Config { .. } <- ask
+          r <- withTokenVariable' $ \t -> do
+            defaultRetryClientC authEnv (getPagedGroupMembers group (BearerWrapper t) Nothing)
+          case r of
+            (Left _)  -> sendJSONError err400 (JSONError "badRequest" "Cant get group members" Null)
+            (Right _) -> do
+              $(logInfo) $ "Sending group check of template " <> (T.pack . show) tID <> " for group " <> group
+              putTask tasksPool (GroupCheck tID group tokenUUID)
+              pure ()
 
 callGroupDeployment :: Int -> Maybe Text -> BearerWrapper -> AppT ()
 callGroupDeployment tID groupName (BearerWrapper token) = do
@@ -645,18 +727,20 @@ generateGroupDeploymentFilter (Just group) = do
 
 patchDeploymentInstance :: Text -> DeploymentPatch -> BearerWrapper -> AppT ()
 patchDeploymentInstance dId patch (BearerWrapper token) = let
-  generatePatch :: DeploymentPatch -> [Update DeploymentInstanceData]
-  generatePatch (DeploymentPatch { .. }) =
-    [DeploymentInstanceDataDeployConfig =. patchInstanceDeployConfig | isJust patchInstanceDeployConfig] <>
-    [DeploymentInstanceDataNetworkNamesMap =. fromJust patchInstanceNetworkMap | isJust patchInstanceNetworkMap] <>
-    [DeploymentInstanceDataState =. fromJust patchInstanceState | isJust patchInstanceState] <>
-    [DeploymentInstanceDataVmLinks =. fromJust patchInstanceVMLinks | isJust patchInstanceVMLinks]
+  generatePatch :: DeploymentPatch -> IO [Update DeploymentInstanceData]
+  generatePatch (DeploymentPatch { .. }) = do
+    reqTs <- getUnixIntTime
+    pure $ [DeploymentInstanceDataDeployConfig =. patchInstanceDeployConfig | isJust patchInstanceDeployConfig] <>
+      [DeploymentInstanceDataNetworkNamesMap =. fromJust patchInstanceNetworkMap | isJust patchInstanceNetworkMap] <>
+      [DeploymentInstanceDataState =. fromJust patchInstanceState | isJust patchInstanceState] <>
+      [DeploymentInstanceDataVmLinks =. fromJust patchInstanceVMLinks | isJust patchInstanceVMLinks] <>
+      if isJust patchInstanceCriterions then [DeploymentInstanceDataResults =. fromJust patchInstanceCriterions, DeploymentInstanceDataLastCheckUpdateTime =. reqTs] else []
   in do
   _ <- requireManyRealmRoles token [[deployInstanceAdmin]]
   let instanceKey = DeploymentInstanceDataKey dId
   instanceExists <- runDB $ exists [ DeploymentInstanceDataId ==. instanceKey ]
   if not instanceExists then sendJSONError err404 (JSONError "notFound" "Instance not found" Null) else do
-    let ts = generatePatch patch
+    ts <- liftIO $ generatePatch patch
     _ <- runDB $ updateWhere [ DeploymentInstanceDataId ==. instanceKey ] ts
     pure ()
 
@@ -678,6 +762,39 @@ getDeploymentInstancesStats tID targetGroup (BearerWrapper token) = do
         f5 <- count $ [ DeploymentInstanceDataParent ==. instanceKey, DeploymentInstanceDataState ==. Created ] <> f
         pure (f1, f2, f3, f4, f5)
       pure (DeploymentStats {failedAmount=failedAmount, destroyingAmount=destroyingAmount, deployingAmount=deployingAmount, deployedAmount=deployedAmount, createdAmount=createdAmount})
+
+getDeploymentGroupResults :: Maybe Int -> Maybe Text -> BearerWrapper -> AppT [DeploymentExportedCriterion]
+getDeploymentGroupResults Nothing _ _ = sendJSONError err400 (JSONError "badRequest" "Missing deployment name" Null)
+getDeploymentGroupResults _ Nothing _ = sendJSONError err400 (JSONError "badRequest" "Missing group name" Null)
+getDeploymentGroupResults (Just deploymentId) (Just groupID) (BearerWrapper token) = let
+  gatherCriternions :: [Entity DeploymentInstanceData] -> M.Map Text BriefUser -> [DeploymentExportedCriterion]
+  gatherCriternions = helper [] where
+    helper :: [DeploymentExportedCriterion] -> [Entity DeploymentInstanceData] -> M.Map Text BriefUser -> [DeploymentExportedCriterion]
+    helper acc [] _ = acc
+    helper acc (Entity _ (DeploymentInstanceData { .. }):ls) usersMap = do
+      let userName = maybe deploymentInstanceDataOwnerId briefDisplayName $ M.lookup deploymentInstanceDataOwnerId usersMap
+      helper (acc ++ map (\(DeploymentCriterionResult {deploymentCriterionResultName=name, deploymentCriterionResult=resp}) -> DeploymentExportedCriterion {exportedCriterionUserName=userName, exportedCriterionUserId=deploymentInstanceDataOwnerId, exportedCriterionScore=fromMaybe (-1) (execExitcode resp), exportedCriterionName=name, exportedCriterionCheckedAt=deploymentInstanceDataLastCheckUpdateTime} ) deploymentInstanceDataResults) ls usersMap
+  in do
+  t <- requireRealmRoles token ["user-read"]
+  let templateKey = DeploymentTemplateDataKey . fromIntegral $ deploymentId
+  template' <- runDB $ get templateKey
+  case template' of
+    Nothing -> sendJSONError err400 (JSONError "notFound" "Template not found" Null)
+    (Just (DeploymentTemplateData { .. })) -> do
+      isOwner <- isDeploymentTemplateOwner t templateKey
+      if not isOwner then
+        sendJSONError err403 (JSONError "notOwner" "You're not owner of template!" Null)
+      else do
+        authEnv <- asks $ getEnvFor AuthService
+        groupMembersResp <- withTokenVariable' $ \t -> defaultRetryClientC authEnv $ getAllGroupIDMembers groupID (BearerWrapper t)
+        case groupMembersResp of
+          (Left e) -> do
+            $(logError) $ T.pack $ "Keycloak response error: " <> show e
+            sendJSONError err400 (JSONError "badRequest" "Failed to get members" Null)
+          (Right members) -> do
+            let usersMap = M.fromList $ map (\x -> (userID x, x)) members
+            instances <- runDB $ selectList [ DeploymentInstanceDataOwnerId <-. M.keys usersMap, DeploymentInstanceDataParent ==. templateKey ] []
+            pure $ gatherCriternions instances usersMap
 
 getDeploymentTemplateInstances :: Int -> Maybe Int -> Maybe Text -> BearerWrapper -> AppT (PagedResponse [DeploymentInstanceBrief])
 getDeploymentTemplateInstances tID pageN targetGroup (BearerWrapper token) = do
@@ -756,7 +873,8 @@ deleteDeploymentInstance instanceId (BearerWrapper token) = do
 getDeploymentInstance :: Text -> BearerWrapper -> AppT DeploymentInstance
 getDeploymentInstance instanceId (BearerWrapper token) = do
   ~t@ActiveToken { .. } <- requireToken token
-  instance' <- runDB $ get (DeploymentInstanceDataKey instanceId)
+  let instanceKey = DeploymentInstanceDataKey instanceId
+  instance' <- runDB $ get instanceKey
   case instance' of
     Nothing -> sendJSONError err404 (JSONError "deploymentNotFound" "Deployment not found" Null)
     (Just (DeploymentInstanceData { .. })) -> do
@@ -767,15 +885,20 @@ getDeploymentInstance instanceId (BearerWrapper token) = do
       if deploymentOwnership == NotOwner then sendJSONError err403 (JSONError "notOwner" "You do not own this instance!" Null) else do
         if deploymentOwnership == DeploymentOwner && deploymentTemplateDataHidden then do
           sendJSONError err403 (JSONError "instanceHidden" "Instance is hidden" Null) else do
+            logs <- runDB $ do
+              if deploymentOwnership /= TemplateOwner then pure [] else do
+                logs <- selectList [ DeploymentInstanceLogOf ==. instanceKey ] [ LimitTo 100, Asc DeploymentInstanceLogTs ]
+                pure $ map (deploymentInstanceLogContent . entityVal) logs
             let base = DeploymentInstance { instanceVMLinks=M.mapKeys T.pack $ M.map T.pack (if deploymentOwnership == TemplateOwner then deploymentInstanceDataVmLinks else M.filterWithKey (\k _ -> T.pack k `elem` deploymentTemplateDataAvailableVMs) deploymentInstanceDataVmLinks)
               , instanceUser=deploymentInstanceDataOwnerId
               , instanceTitle=deploymentTemplateDataTitle
               , instanceState=deploymentInstanceDataState
               , instanceOf=(fromIntegral . fromSqlKey) deploymentInstanceDataParent
-              , instanceLogs=if deploymentOwnership /= TemplateOwner then [] else deploymentInstanceDataLogs
+              , instanceLogs=logs
               , instanceDeployConfig=if deploymentOwnership /= TemplateOwner then Nothing else deploymentInstanceDataDeployConfig
               , instanceVMPower = M.empty
               , instanceNetworkMap=if deploymentOwnership /= TemplateOwner then Nothing else Just deploymentInstanceDataNetworkNamesMap
+              , instanceCriterions=if deploymentOwnership == TemplateOwner || deploymentCheckShareResults deploymentTemplateDataCheckPolicy then deploymentInstanceDataResults else []
               }
             case deploymentInstanceDataDeployConfig of
               Nothing -> pure base
@@ -923,7 +1046,8 @@ postInstanceLog instanceId logLine (BearerWrapper token) = do
     (Just (DeploymentInstanceData { .. })) -> do
       isOwner <- isDeploymentTemplateOwner t deploymentInstanceDataParent
       if not isOwner then sendJSONError err403 (JSONError "notOwner" "You do not own this instance!" Null) else do
-        runDB $ updateWhere [ DeploymentInstanceDataId ==. DeploymentInstanceDataKey instanceId ] [ DeploymentInstanceDataLogs =. deploymentInstanceDataLogs ++ [logLine] ]
+        ts <- getUnixIntTime
+        _ <- runDB $ insertUnique_ (DeploymentInstanceLog {deploymentInstanceLogTs=ts, deploymentInstanceLogOf=DeploymentInstanceDataKey instanceId, deploymentInstanceLogContent=logLine})
         pure ()
 
 getVMPortSnapshots :: Text -> AppT (DeploymentSnapshotPolicy, Entity DeploymentInstanceData, [ProxmoxSnapshot], ConfigVM)
@@ -1132,3 +1256,6 @@ deploymentServer = getPagedTemplates
   :<|> listVMPortSnapshots
   :<|> rollbackVMPort
   :<|> getUserOwnedDeployments
+  :<|> callGroupCheck
+  :<|> getDeploymentGroupResults
+  :<|> getAccessibleDeploymentsNames

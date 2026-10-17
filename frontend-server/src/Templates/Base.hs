@@ -118,6 +118,7 @@ $doctype 5
     $of (Just afterHtml)
       ^{afterHtml}
     $of Nothing
+  <script src="/static/js/codemirror.min.js">
 |]
 
 baseTemplate :: IntrospectResponse -> Maybe Html -> Maybe String -> Html -> Maybe Html -> AppT Html
@@ -145,6 +146,7 @@ $doctype 5
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <script defer src="/static/js/alpine.js"></script>
     <link rel="stylesheet" href="/static/css/bulma.min.css">
+    <link rel="stylesheet" href="/static/css/codemirror.min.css">
   <body .is-flex.is-flex-direction-column style="min-height:100vh">
     <nav .navbar role="navigation" aria-label="Main navigation">
       <div .navbar-brand>
@@ -214,4 +216,5 @@ $doctype 5
       ^{afterHtml}
     $of Nothing
   <script src="/static/js/navbar.js">
+  <script src="/static/js/codemirror.min.js">
 |]

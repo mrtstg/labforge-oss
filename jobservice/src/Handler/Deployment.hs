@@ -91,15 +91,7 @@ generateAndDeployTransaction target taskMeta@(JobserviceMessageMeta { deployment
       m <- liftIO $ createProxmoxManager deployConfig
       let stages = planTransactionStages deployConfig target
       let state = ProxmoxState url m
-      let planState = TransactionState { transactionTarget=target
-        , transactionProxmoxState=state
-        , transactionLogFunction=sendLogRequest deploymentKey cfg
-        , transactionDeployConfig=deployConfig
-        , transactionDataSetF=(\_ -> pure ())
-        , transactionDataGetF=pure (TransactionData M.empty)
-        , transactionAllocateVMIDF=throwError (UnknownError "Cant allocate VMID")
-        , transactionActions=[]
-        }
+      planState <- defaultInMemoryState target state (sendLogRequest deploymentKey cfg) deployConfig
       v <- liftIO $ runProxmoxClient' state $ do
         a <- P.getBridgeNodeNetworks nodeName
         (ProxmoxResponse b _) <- P.getSDNZones

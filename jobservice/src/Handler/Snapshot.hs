@@ -27,6 +27,7 @@ import           Control.Exception (throwIO)
 import           Config
 import           Control.Monad.Logger
 import           Control.Monad.Reader
+import           Data.Maybe                        (isNothing)
 import           Data.Text                         (Text)
 import qualified Data.Text                         as T
 import qualified Deployment.Client                 as D
@@ -63,7 +64,7 @@ jobserviceRollback m@(JobserviceMessageMeta { .. }) snapName mask = do
           let vmNames = map (T.pack . configVMName) vms
           let filterF = createMaskFunction vmNames mask
           success <- deployTransaction (map (`VMRollbacked` T.unpack snapName) (filter filterF vms)) deploymentId deployConfig
-          unless success $ liftIO $ throwIO $ userError "Snapshot/rollback transaction failed"
+          when (isNothing success) $ liftIO $ throwIO $ userError "Snapshot/rollback transaction failed"
 
 jobserviceSnapshot :: JobserviceMessageMeta -> Text -> Bool -> Text -> Text -> AppT ()
 jobserviceSnapshot m@(JobserviceMessageMeta { .. }) snapName delete mask comment = do
@@ -84,4 +85,4 @@ jobserviceSnapshot m@(JobserviceMessageMeta { .. }) snapName delete mask comment
           let filterF = createMaskFunction vmNames mask
           -- TODO: statefullness control
           success <- deployTransaction (map ((\x -> if delete then flip SnapshotNotExists x else flip SnapshotExists x) (ProxmoxSnapshotCreate {snapshotCreateStateful=Just False, snapshotCreateName=snapName, snapshotCreateDesc=Just comment})) (filter filterF vms)) deploymentId deployConfig
-          unless success $ liftIO $ throwIO $ userError "Snapshot/rollback transaction failed"
+          when (isNothing success) $ liftIO $ throwIO $ userError "Snapshot/rollback transaction failed"

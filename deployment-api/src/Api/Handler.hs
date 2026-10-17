@@ -16,7 +16,7 @@ along with this program; if not, see <http://www.gnu.org/licenses>. -}
 {-# LANGUAGE OverloadedStrings  #-}
 {-# LANGUAGE RecordWildCards    #-}
 {-# LANGUAGE TemplateHaskell    #-}
-module Api.Handler (handleTask) where
+module Api.Handler (handleTask, checkStands) where
 
 import           Api.Keycloak.Models
 import           Api.Keycloak.Models.User
@@ -25,7 +25,9 @@ import           Api.Keycloak.Utils
 import           Api.Retry
 import           Auth.Client
 import           Config
+import           Control.Concurrent
 import           Control.Concurrent.STM
+import           Control.Exception
 import           Control.Monad.Logger
 import           Control.Monad.Reader
 import qualified Data.Map                     as M
@@ -34,7 +36,7 @@ import           Data.Text                    (Text, pack, unpack)
 import qualified Data.Text                    as T
 import           Database
 import           Database.Persist
-import           Database.Persist.Postgresql  (fromSqlKey)
+import           Database.Persist.Postgresql
 import           Deployment.Models.Deployment
 import qualified Jobservice.Client            as J
 import           Jobservice.Models
@@ -48,6 +50,20 @@ generateGroupKey tID authorID ts' = do
   ts <- maybe getUnixIntTime pure ts'
   uid <- randomRIO (1_000_000 :: Int, 9_999_999)
   pure $ T.pack (show tID <> "-" <> show ts <> "-" <> show uid <> "-") <> fromMaybe "none" authorID
+
+checkStands :: AppT ()
+checkStands = do
+  $(logInfo) "Checking stands"
+  templatesWithChecks <- runDB $ selectList [ DeploymentTemplateDataChecks !=. [] ] []
+  forM_ templatesWithChecks $ \(Entity t (DeploymentTemplateData { deploymentTemplateDataCheckPolicy = DeploymentCheckPolicy { .. }})) -> do
+    reqTs <- getUnixIntTime
+    if deploymentCheckActivityWindow == 0 then $(logInfo) $ "Skipping deployment " <> (T.pack . show . fromIntegral . fromSqlKey $ t) else do
+      uncheckedInstances <- runDB $ selectList [ DeploymentInstanceDataLastCheckUpdateTime <=. reqTs - deploymentCheckDelay, DeploymentInstanceDataLastAccessedTime >=. reqTs - deploymentCheckActivityWindow, DeploymentInstanceDataParent ==. t ] []
+      unless (null uncheckedInstances) $ do
+        $(logInfo) $ T.pack $ "Found " <> show (length uncheckedInstances) <> " unchecked instances."
+      jobserviceEnv <- asks $ getEnvFor JobserviceAPI
+      mapM_ (\(Entity (DeploymentInstanceDataKey t) (DeploymentInstanceData { .. })) -> withTokenVariable $ \token -> defaultRetryClientC jobserviceEnv $ J.insertJobserviceMessage (JobserviceTask (Just $ "autocheck-" <> t) (Just JobserviceMessageMeta {targetUserId=Just deploymentInstanceDataOwnerId, actionGroup=Nothing, authorId=Nothing, deploymentId=t, templateId=(fromIntegral . fromSqlKey) deploymentInstanceDataParent}) JobserviceRunChecks) (BearerWrapper token)) uncheckedInstances
+    liftIO $ threadDelay 5_000_000
 
 handleTask :: TQueue QueryRequest -> QueryRequest -> AppT ()
 handleTask _ (GroupDeployment tID groupName authorID) = do
@@ -156,6 +172,29 @@ handleTask _ (GroupPower tID groupName powerOn mask) = do
         ] []
       jobserviceEnv <- asks $ getEnvFor JobserviceAPI
       mapM_ (\(Entity (DeploymentInstanceDataKey t) (DeploymentInstanceData { .. })) -> withTokenVariable $ \token -> defaultRetryClient jobserviceEnv $ J.insertJobserviceMessage' (JobservicePower powerOn mask) (Just JobserviceMessageMeta {targetUserId=Just deploymentInstanceDataOwnerId, actionGroup=Nothing, authorId=Nothing, deploymentId=t, templateId=(fromIntegral . fromSqlKey) deploymentInstanceDataParent}) (BearerWrapper token)) existingDeployments
+handleTask _ (GroupCheck tID groupName authorID) = do
+  t <- runDB $ get (toSqlKey . fromIntegral $ tID)
+  case t of
+    Nothing -> pure ()
+    Just (DeploymentTemplateData { .. }) -> do
+      if null deploymentTemplateDataChecks then pure () else do
+        authEnv <- asks $ getEnvFor AuthService
+        groupMembersResp <- withTokenVariable' $ \t -> runClientApp authEnv $ getAllGroupMembers groupName (BearerWrapper t)
+        case groupMembersResp of
+          (Left e) -> $(logError) $ "Group members request error: " <> (pack . show) e
+          (Right users) -> do
+            let usersId = map userID users
+            existingDeployments <- runDB $ selectList [
+              DeploymentInstanceDataOwnerId <-. usersId,
+              DeploymentInstanceDataParent ==. DeploymentTemplateDataKey (fromIntegral tID),
+              DeploymentInstanceDataState !=. Created,
+              DeploymentInstanceDataState !=. Destroying,
+              DeploymentInstanceDataState !=. Deploying,
+              DeploymentInstanceDataDeployConfig !=. Nothing
+              ] []
+            jobserviceEnv <- asks $ getEnvFor JobserviceAPI
+            mapM_ (\(Entity (DeploymentInstanceDataKey t) (DeploymentInstanceData { .. })) -> withTokenVariable $ \token -> defaultRetryClient jobserviceEnv $ J.insertJobserviceMessage' JobserviceRunChecks (Just JobserviceMessageMeta {targetUserId=Just deploymentInstanceDataOwnerId, actionGroup=Nothing, authorId=authorID, deploymentId=t, templateId=(fromIntegral . fromSqlKey) deploymentInstanceDataParent}) (BearerWrapper token)) existingDeployments
+        pure ()
 handleTask _ r = do
   $(logInfo) $ (pack . show) r
   pure ()
@@ -173,8 +212,10 @@ createMissingDeployments tID tIDnum groupKey authorID = helper [] where
         , deploymentInstanceDataParent=tID
         , deploymentInstanceDataOwnerId=userID
         , deploymentInstanceDataNetworkNamesMap=M.empty
-        , deploymentInstanceDataLogs=[]
         , deploymentInstanceDataDeployConfig=Nothing
+        , deploymentInstanceDataResults=[]
+        , deploymentInstanceDataLastAccessedTime=0
+        , deploymentInstanceDataLastCheckUpdateTime=0
         }
       _ <- runDB $ insertKey (DeploymentInstanceDataKey key) instanceEntity
       helper (key:acc) users

@@ -51,6 +51,8 @@ import           Proxmox.Deploy.Types
 share [ mkPersist sqlSettings, mkMigrate "migrateAll"] [persistLowerCase|
 MachineTemplateData
   name Text
+  envPath Text default=''
+  env (M.Map String String) default='{}'
   NameUnique
   deriving Show Eq
 DeploymentTemplateData
@@ -60,6 +62,8 @@ DeploymentTemplateData
   availableVMs [Text] sqltype=jsonb
   existingNetworks [ConfigNetwork] sqltype=jsonb
   snapshotPolicy DeploymentSnapshotPolicy sqltype=jsonb default='{"quota":0,"useAny":false,"deleteAny":false,"deleteOwned":false}'
+  checks [DeploymentCriterion] sqltype=jsonb default='[]'
+  checkPolicy DeploymentCheckPolicy sqltype=jsonb default='{}'
   UniqueTitle
   deriving Show Eq
 DeploymentTemplateHide
@@ -73,9 +77,17 @@ DeploymentInstanceData
   ownerId Text
   deployConfig DeployConfig Maybe
   state DeploymentStatus
-  logs [Text] sqltype=jsonb
   networkNamesMap (M.Map String String) sqltype=jsonb
   vmLinks (M.Map String String) sqltype=jsonb
+  results [DeploymentCriterionResult] sqltype=jsonb default='[]'
+  lastAccessedTime Int default=0
+  lastCheckUpdateTime Int default=0
+  deriving Show
+DeploymentInstanceLog
+  ts Int
+  of DeploymentInstanceDataId OnDeleteCascade OnUpdateCascade
+  content Text
+  Primary ts of content
   deriving Show
 UsedVMID
   num Int
@@ -94,6 +106,27 @@ UsedBridges
   UniqueName
   deriving Show
 |]
+
+instance PersistField DeploymentCheckPolicy where
+  toPersistValue = toPersistValueJSON
+  fromPersistValue = fromPersistValueJSON
+
+instance PersistFieldSql DeploymentCheckPolicy where
+  sqlType _ = SqlOther "JSONB"
+
+instance PersistField [DeploymentCriterionResult] where
+  toPersistValue = toPersistValueJSON
+  fromPersistValue = fromPersistValueJSON
+
+instance PersistFieldSql [DeploymentCriterionResult] where
+  sqlType _ = SqlOther "JSONB"
+
+instance PersistField [DeploymentCriterion] where
+  toPersistValue = toPersistValueJSON
+  fromPersistValue = fromPersistValueJSON
+
+instance PersistFieldSql [DeploymentCriterion] where
+  sqlType _ = SqlOther "JSONB"
 
 instance PersistField DeploymentSnapshotPolicy where
   toPersistValue = toPersistValueJSON

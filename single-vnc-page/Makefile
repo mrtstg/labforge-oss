@@ -1,6 +1,10 @@
-build: ../frontend-server/static
-	mkdir -p ../frontend-server/static/css
-	mkdir -p ../frontend-server/static/js
-	yarn build
-	mv dist/index.js ../frontend-server/static/js/vnc.js
-	mv dist/index.css ../frontend-server/static/css/vnc.css
+YARN ?= yarn
+STATIC_DIR ?= ../frontend-server/static
+
+.PHONY: build
+
+build:
+	$(YARN) install --frozen-lockfile --non-interactive --production=false
+	$(YARN) run check
+	$(YARN) run build
+	node scripts/publish-assets.js "$(STATIC_DIR)"

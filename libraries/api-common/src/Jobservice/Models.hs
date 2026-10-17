@@ -60,19 +60,21 @@ instance FromJSON JobserviceTaskData where
     <*> v .: "meta"
     <*> v .:? "statusTimestamp" .!= 0
 
-data JobserviceLockType = AnyLock | GenericLock | SnapshotLock | PowerLock deriving (Show, Eq, Ord)
+data JobserviceLockType = AnyLock | GenericLock | SnapshotLock | PowerLock | CheckLock deriving (Show, Eq, Ord)
 
 instance ToHttpApiData JobserviceLockType where
   toUrlPiece AnyLock      = "any"
   toUrlPiece GenericLock  = "generic"
   toUrlPiece SnapshotLock = "snapshot"
   toUrlPiece PowerLock    = "power"
+  toUrlPiece CheckLock    = "check"
 
 instance FromHttpApiData JobserviceLockType where
   parseUrlPiece "any"      = pure AnyLock
-  parseUrlPiece "generic"  = pure AnyLock
-  parseUrlPiece "snapshot" = pure AnyLock
-  parseUrlPiece "power"    = pure AnyLock
+  parseUrlPiece "generic"  = pure GenericLock
+  parseUrlPiece "snapshot" = pure SnapshotLock
+  parseUrlPiece "power"    = pure PowerLock
+  parseUrlPiece "check"    = pure CheckLock
   parseUrlPiece _          = Left "Invalid lock type"
 
 jobserviceLockKey :: JobserviceLockType -> Text -> Text
@@ -80,6 +82,7 @@ jobserviceLockKey GenericLock  = ("deployment_action_" <>)
 jobserviceLockKey AnyLock      = jobserviceLockKey GenericLock
 jobserviceLockKey SnapshotLock = ("deployment_snapshot_" <>)
 jobserviceLockKey PowerLock    = ("deployment_power_task_" <>)
+jobserviceLockKey CheckLock    = ("deployment_check_" <> )
 
 jobserviceUsedImageKey imageName = "jobservice-used-" <> imageName <> "-at"
 jobserviceUsedImagesKey = "jobservice-used-images"
@@ -148,7 +151,8 @@ data JobserviceMessage = JobserviceUpdateUsedImages {}
                        | JobserviceDestroyInstance {}
                        | JobserviceSnapshot { deploymentSnapshot :: !Text, deploymentDelete :: !Bool, deploymentMask :: !Text, deploymentSnapshotComment :: !Text }
                        | JobserviceRollback { deploymentSnapshot :: !Text, deploymentMask :: !Text }
-                       | JobservicePower {  deploymentPower :: !Bool, deploymentMask :: !Text } deriving (Show, Eq)
+                       | JobservicePower { deploymentPower :: !Bool, deploymentMask :: !Text }
+                       | JobserviceRunChecks {} deriving (Show, Eq)
 
 instance ToJSON JobserviceMessage where
   toJSON (JobserviceUpdateUsedImages {}) = object ["type" .= String "updateImages"]
@@ -158,6 +162,7 @@ instance ToJSON JobserviceMessage where
   toJSON (JobserviceSnapshot { .. }) = object [ "type" .= String "snapshotInstance", "snapshot" .= deploymentSnapshot, "delete" .= deploymentDelete, "mask" .= deploymentMask, "comment" .= deploymentSnapshotComment ]
   toJSON (JobserviceRollback { .. }) = object [ "type" .= String "rollbackInstance", "snapshot" .= deploymentSnapshot, "mask" .= deploymentMask ]
   toJSON (JobservicePower { .. }) = object [ "type" .= String "powerInstance", "power" .= deploymentPower, "mask" .= deploymentMask ]
+  toJSON (JobserviceRunChecks {}) = object ["type" .= String "runChecks"]
 
 instance FromJSON JobserviceMessage where
   parseJSON = withObject "JobserviceMessage" $ \v -> case KM.lookup "type" v of
@@ -165,6 +170,7 @@ instance FromJSON JobserviceMessage where
     (Just (String "allocateNode")) -> pure JobserviceAllocateNode
     (Just (String "deployInstance")) -> pure JobserviceDeployInstance
     (Just (String "destroyInstance")) -> pure JobserviceDestroyInstance
+    (Just (String "runChecks")) -> pure JobserviceRunChecks
     (Just (String "snapshotInstance")) -> JobserviceSnapshot
       <$> v .: "snapshot"
       <*> v .:? "delete" .!= False

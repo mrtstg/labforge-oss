@@ -25,8 +25,11 @@ module Proxmox.Deploy.Models.Transaction
   , DeployTarget(..)
   , defaultClientErrorWrapper
   , defaultTransactionDelayAfter
+  , TransactionCommand(..)
+  , defaultInMemoryState
   ) where
 
+import           Control.Concurrent.STM
 import           Control.Monad.Catch
 import           Control.Monad.Except
 import           Control.Monad.IO.Class
@@ -43,12 +46,19 @@ import           Proxmox.Deploy.Models.Config.Network
 import           Proxmox.Deploy.Models.Config.Template
 import           Proxmox.Deploy.Models.Config.VM
 import           Proxmox.Deploy.Types
+import           Proxmox.Models.Agent
 import           Proxmox.Models.Network
 import           Proxmox.Models.SDNNetwork
 import           Proxmox.Models.Snapshot
 import           Proxmox.Models.VMClone
 import           Proxmox.Schema
 import           Servant.Client
+
+data TransactionCommand = TransactionCommand
+  { commandId    :: !(Maybe String)
+  , commandArgs  :: ![String]
+  , commandStdin :: !String
+  } deriving (Show, Eq)
 
 data TransactionStage
   = NetworkExists ConfigNetwork
@@ -63,6 +73,8 @@ data TransactionStage
   | SnapshotExists ConfigVM ProxmoxSnapshotCreate
   | SnapshotNotExists ConfigVM ProxmoxSnapshotCreate
   | VMRollbacked ConfigVM String
+  | CommandExecuted String TransactionCommand
+  | FileExists String ProxmoxFileWriteRequest
   deriving (Show, Eq)
 
 data TransactionAction
@@ -90,6 +102,8 @@ data TransactionAction
   | CreateBridge ProxmoxNetworkCreate
   | DestroyBridge ProxmoxNetworkCreate
   | UpdateNodeNetworks
+  | ExecuteCommand String TransactionCommand
+  | WriteFile String ProxmoxFileWriteRequest
   deriving (Show, Eq)
 
 data DeployTarget = Deploy | Destroy deriving (Show, Eq)
@@ -127,6 +141,19 @@ data TransactionState = TransactionState
   , transactionTarget        :: !DeployTarget
   , transactionLogFunction :: !(Loc -> LogSource -> LogLevel -> LogStr -> IO ())
   }
+
+defaultInMemoryState :: (MonadIO m) => DeployTarget -> ProxmoxState -> (Loc -> LogSource -> LogLevel -> LogStr -> IO ()) -> DeployConfig -> m TransactionState
+defaultInMemoryState target state logF deployConfig = do
+  dataVar <- liftIO $ newTVarIO (TransactionData M.empty M.empty)
+  pure $ TransactionState { transactionTarget=target
+        , transactionProxmoxState=state
+        , transactionLogFunction=logF
+        , transactionDeployConfig=deployConfig
+        , transactionDataSetF=(\s -> (liftIO . atomically) $ writeTVar dataVar s)
+        , transactionDataGetF=liftIO $ readTVarIO dataVar
+        , transactionAllocateVMIDF=throwError (UnknownError "Cant allocate VMID")
+        , transactionActions=[]
+        }
 
 newtype StatefulTransactionT a = StatefulTransactionT { unTransaction :: StateT TransactionState (ExceptT TransactionException IO) a }
   deriving (Functor, Applicative, Monad, MonadIO, MonadState TransactionState, MonadError TransactionException)

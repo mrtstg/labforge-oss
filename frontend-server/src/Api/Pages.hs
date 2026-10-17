@@ -70,11 +70,13 @@ import           Proxmox.Deploy.Models.Config.DeployAgent
 import           Proxmox.Deploy.Models.Config.Network
 import           Proxmox.Deploy.Models.Config.Template
 import           Proxmox.Deploy.Models.Config.VM
+import           Proxmox.Models.Agent
 import           Proxmox.Models.NetworkInterface
 import           Roles
 import           Servant
 import           Servant.Client
 import           Servant.HTML.Blaze
+import           Servant.Multipart
 import           Service.Environment
 import           Templates.Base
 import           Templates.Components
@@ -102,7 +104,7 @@ type PagesAPI = AuthHeader' :> QueryParam "page" Int :> Get '[HTML] Html
   :<|> "deployment" :> Capture "deploymentId" Int :> "edit" :> AuthHeader' :> Get '[HTML] Html
   :<|> "image" :> Capture "imageId" Int :> "delete" :> AuthHeader' :> Get '[HTML] Html
   :<|> "image" :> "my" :> QueryParam "page" Int :> AuthHeader' :> Get '[HTML] Html
-  :<|> "image" :> "create" :> QueryParam "name" Text :> QueryParam "id" Int :> AuthHeader' :> Get '[HTML] Html
+  :<|> "image" :> "create" :> MultipartForm Mem ConfigTemplate :> AuthHeader' :> Post '[HTML] Html
   :<|> "deployment" :> Capture "deploymentId" Int :> "instances" :> QueryParam "page" Int :> QueryParam "refresh" Int :> QueryParam "group" Text :> AuthHeader' :> Get '[HTML] Html
   :<|> "deployment" :> Capture "deploymentId" Int :> "copy" :> AuthHeader' :> Get '[HTML] Html
   :<|> "instance" :> Capture "instanceID" Text :> "power" :> AuthHeader' :> QueryParam "power" Int :> Get '[HTML] Html
@@ -393,7 +395,7 @@ imagesPage pageN t = do
   (\v -> baseTemplate token Nothing (Just "Образы") v Nothing) [shamlet|
 <div .container>
   $if canManage
-    <form .box.block action=/image/create method=GET>
+    <form .box.block action=/image/create method=POST>
       <div .field>
         <label .label> Название шаблона
         <div .control>
@@ -442,23 +444,22 @@ imagesPage pageN t = do
             <a .pagination-link href=/image/my?page=#{preEscapedToHtml $ page + 1}> #{page + 1}
 |]
 
-createImagePage :: Maybe Text -> Maybe Int -> Maybe BearerWrapper -> AppT Html
-createImagePage (Just name) (Just id') t = do
+createImagePage :: ConfigTemplate -> Maybe BearerWrapper -> AppT Html
+createImagePage template t = do
   token <- requireToken' t
   let canManage = canCreateImages token
   if not canManage then sendJSONError err403 (JSONError "" "" Null) else do
     let ~(Just userToken) = t
     env <- asks $ getEnvFor DeploymentService
-    createRes <- (defaultRetryClientC env (C.createTemplate (ConfigTemplate {configTemplateID=id', configTemplateName=T.unpack name}) userToken)) <&> tryDecodeError
+    createRes <- (defaultRetryClientC env (C.createTemplate template userToken)) <&> tryDecodeError
     case createRes of
-      (DecodedResult _)    -> tempRedirectTo "/image/my"
+      (DecodedResult _)    -> redirectSeeOther "/image/my"
       (OtherError _)       -> sendJSONError err500 (JSONError "" "" Null)
       (DecodedError 400 _) -> do
         addMessageToSession token "Не удалось создать образ. Проверьте корректность и уникальность данных."
-        tempRedirectTo "/image/my"
+        redirectSeeOther "/image/my"
       (UndecodedError status _) -> throwError (ServerError {errBody="", errHTTPCode=status, errHeaders=[], errReasonPhrase=""})
       (DecodedError status _) -> throwError (ServerError {errBody="", errHTTPCode=status, errHeaders=[], errReasonPhrase=""})
-createImagePage _ _ _ = tempRedirectTo "/image/my"
 
 deleteImagePage :: Int -> Maybe BearerWrapper -> AppT Html
 deleteImagePage id' t = do
@@ -477,7 +478,7 @@ copyDeploymentPage did t = do
   env <- asks $ getEnvFor DeploymentService
   ts <- liftIO $ getUnixIntTime >>= formatUnixTimeLocal
   (DeploymentTemplate { .. }) <- globalDecoder' (defaultRetryClientC env $ C.getDeploymentTemplate did userToken)
-  _ <- globalDecoder' (defaultRetryClientC env $ C.createDeploymentTemplate (DeploymentCreate {reqVMs=templateVMs, reqTitle=templateTitle <> " - копия [" <> T.pack ts <> "]", reqNetworks=templateNetworks, reqAvailableVMs=templateAvaiableVMs, reqSnapshotPolicy=templateSnapshotPolicy}) userToken)
+  _ <- globalDecoder' (defaultRetryClientC env $ C.createDeploymentTemplate (DeploymentCreate {reqVMs=templateVMs, reqTitle=templateTitle <> " - копия [" <> T.pack ts <> "]", reqNetworks=templateNetworks, reqAvailableVMs=templateAvaiableVMs, reqSnapshotPolicy=templateSnapshotPolicy, reqCriterions=templateCriterions, reqCheckPolicy=templateCheckPolicy}) userToken)
   tempRedirectTo "/deployment/my"
 
 deleteDeploymentPage :: Int -> Maybe BearerWrapper -> AppT Html
@@ -516,6 +517,8 @@ deploymentEditPage tid t = do
       templates: #{preEscapedToMarkup names},
       title: "#{preEscapedText $ title' templateTitle}",
       vms: #{preEscapedToMarkup vms},
+      criterions: #{(preEscapedToMarkup . prettyEncode) templateCriterions},
+      checkPolicy: #{(preEscapedToMarkup . prettyEncode) templateCheckPolicy},
       snapshotPolicy: #{(preEscapedToMarkup . prettyEncode) templateSnapshotPolicy},
       addVM() { this.vms.push({clone_from: this.templates[0], available: true, networks: [], delay: 0, clean_networks: true, running: true, cores: 1, memory: 1024, cpu_limit: 1, name: "", storage: ""}) },
       deleteVM(i) { this.vms.splice(i, 1) },
@@ -532,7 +535,7 @@ deploymentEditPage tid t = do
       sendRequest() {
         var availableVMs = this.vms.filter(i => i.available).map(i => i.name);
         var processedNetworks = this.networks.map(i => i.type == 'sdn' ? { ...i, zone: '' } : i)
-        var payload = JSON.stringify({title: this.title, availableVMs: availableVMs, networks: processedNetworks, vms: this.vms, snapshot: this.snapshotPolicy});
+        var payload = JSON.stringify({title: this.title, availableVMs: availableVMs, networks: processedNetworks, vms: this.vms, snapshot: this.snapshotPolicy, criterions: this.criterions, checkPolicy: this.checkPolicy});
         fetch("/api/deployment/deployments/#{templateId}", {
           method: "PATCH",
           body: payload,
@@ -616,6 +619,8 @@ deploymentCreatePage t = do
       templates: #{preEscapedToMarkup names},
       title: "",
       vms: [],
+      criterions: [],
+      checkPolicy: {checkDelay: 0, activityWindow: 0, shareCheckResults: false},
       snapshotPolicy: {quota: 0, deleteOwned: false, useAny: false, deleteAny: false},
       addVM() { this.vms.push({clone_from: this.templates[0], available: true, networks: [], delay: 0, clean_networks: true, running: true, cores: 1, memory: 1024, cpu_limit: 1, name: "", storage: "", disks: []}) },
       deleteVM(i) { this.vms.splice(i, 1) },
@@ -632,7 +637,7 @@ deploymentCreatePage t = do
       sendRequest() {
         var availableVMs = this.vms.filter(i => i.available).map(i => i.name);
         var processedNetworks = this.networks.map(i => i.type == 'sdn' ? { ...i, zone: '' } : i)
-        var payload = JSON.stringify({title: this.title, availableVMs: availableVMs, networks: processedNetworks, vms: this.vms, snapshot: this.snapshotPolicy});
+        var payload = JSON.stringify({title: this.title, availableVMs: availableVMs, networks: processedNetworks, vms: this.vms, snapshot: this.snapshotPolicy, criterions: this.criterions, checkPolicy: this.checkPolicy});
         fetch("/api/deployment/deployments", {
           method: "POST",
           body: payload,
@@ -1174,6 +1179,31 @@ instancePage dID t Nothing = do
                     Выключить
                   $of _
                     Включить
+  $case instanceCriterions
+    $of []
+    $of results
+      <div x-data="{open:true}">
+        <div .is-flex.is-flex-direction-row>
+          <div .pr-5>
+            <h2 .subtitle.is-4> Результат проверки
+          <div>
+            <button .button @click="open = ! open" x-text=#{showText}>
+        <div x-show="open">
+          <table .table.is-fullwidth>
+            <thead>
+              <tr>
+                <th> Критерий
+                <th> Балл
+            <tbody>
+              $forall (DeploymentCriterionResult { .. }) <- results
+                <tr>
+                  <td> #{deploymentCriterionResultName}
+                  <td>
+                    $case execExitcode deploymentCriterionResult
+                     $of Nothing
+                       <span> -
+                     $of (Just v)
+                       <span> #{v}
   $case instanceDeployConfig
     $of (Just deployConfig)
       <div x-data="{ open: false }">

@@ -1,8 +1,13 @@
 <script lang="ts">
   import RFB from "@novnc/novnc/lib/rfb"
   import { onMount } from "svelte";
+  import { createPasteController, MAX_PASTE_LENGTH } from "./paste.js";
 
   let rfb: RFB | null = null
+  let paste: ReturnType<typeof createPasteController> | null = null
+  let connected = false
+  let pasteBusy = false
+  let pasteError = ''
   let quality: number = 6
   let parent: HTMLElement;
 
@@ -15,6 +20,18 @@
   onMount(() => {
     let active = true
     rfb = new RFB(parent, url)
+    const connection = rfb
+    const controller = createPasteController(connection, {
+      onBusy: (busy) => {
+        if (!active) return
+        pasteBusy = busy
+        if (busy) pasteError = ''
+      },
+      onError: (error) => {
+        if (active) pasteError = error instanceof Error ? error.message : 'Не удалось вставить текст.'
+      },
+    })
+    paste = controller
     rfb.compressionLevel = 5
     rfb.qualityLevel = quality
     rfb.viewOnly = false
@@ -27,11 +44,15 @@
     }
     const handleConnect = () => {
       if (!active) return
+      connected = true
+      controller.setConnected(true)
       connectCallback(true)
       void onConnectCallback()
     }
     const handleDisconnect = () => {
       if (!active) return
+      connected = false
+      controller.setConnected(false)
       connectCallback(false)
       void onDisconnectCallback()
     }
@@ -46,84 +67,30 @@
         // inactive before disconnecting so its cleanup event cannot schedule
         // another reconnect on top of the new connection attempt.
         active = false
-        rfb.removeEventListener("desktopname", handleDesktopName)
-        rfb.removeEventListener("connect", handleConnect)
-        rfb.removeEventListener("disconnect", handleDisconnect)
-        rfb.disconnect()
+        controller.dispose()
+        connected = false
+        connection.removeEventListener("desktopname", handleDesktopName)
+        connection.removeEventListener("connect", handleConnect)
+        connection.removeEventListener("disconnect", handleDisconnect)
+        connection.disconnect()
+        rfb = null
+        paste = null
       }
     }
   })
 
   const sendCAD = () => {
-    if (rfb != null) {
+    if (connected && !pasteBusy && rfb != null) {
       rfb.sendCtrlAltDel()
     }
   }
 
-  function delay(time: any) {
-    return new Promise(resolve => setTimeout(resolve, time));
-  }
-
-  // taken from https://gist.github.com/byjg/a6378edb420a1c654c5f27bb494ca1c8
-  const XK_Shift_L = 65505; // https://docs.rs/x11-dl/1.0.1/x11_dl/keysym/constant.XK_Shift_L.html
-  const XK_Return = 65293;
-  const sendString = function (shift_state: boolean, str: string[]) {
-    var character = str.shift();
-    if (character != undefined && rfb != null) {
-      var code = character.charCodeAt(0);
-      if (code === '\r'.charCodeAt(0)) {
-        delay(50).then(_ => { sendString(shift_state, str) })
-        return
-      }
-      if (code === '\n'.charCodeAt(0)) {
-        rfb.sendKey(XK_Return, null);
-        delay(50).then(_ => { sendString(shift_state, str) })
-        return;
-      }
-      var needs_shift = character.match(/[A-Z!@#$%^&*()_+{}:\"<>?~|]/);
-      if (needs_shift) {
-        if (!shift_state) {
-          rfb.sendKey(XK_Shift_L, null ,true);
-          shift_state = true
-        }
-        delay(50).then(_ => {
-          if (rfb != null) {
-            rfb.sendKey(code, null);
-          }
-        })
-      } else {
-        if (shift_state) {
-          rfb.sendKey(XK_Shift_L, null, false)
-          shift_state = false
-        }
-        delay(50).then(_ => {
-          if (rfb != null) {
-            rfb.sendKey(code, null);
-          }
-        })
-      }
-      delay(200).then(_ => { sendString(shift_state, str) })
-    }
-  }
-
   const sendBuffer = () => {
-    if (clipboard.length > 0 && clipboard.length < 1001) {
-        if (rfb != null) {
-          sendString(false, clipboard.split(''))
-        }
-    }
+    void paste?.run(() => clipboard)
   }
 
   const sendFromClipboard = () => {
-    navigator.clipboard.readText()
-      .then(text => {
-        if (rfb != null) {
-          sendString(false, text.split(''))
-        }
-      })
-      .catch(err => {
-        console.error('Failed to read clipboard contents: ', err);
-      });
+    void paste?.run(() => navigator.clipboard.readText())
   }
 
   let clipboard = ''
@@ -131,10 +98,13 @@
 
 <div>
   <div class="flex flex-row items-center w-full">
-    <button class="button" on:click={sendCAD}> Ctrl + Alt + Del </button>
-    <input class="input" maxlength="1000" type="text" bind:value={clipboard}>
-    <button class="button" on:click={sendBuffer}> Вставить </button>
-    <button class="button" on:click={sendFromClipboard}> Вставить из буфера </button>
+    <button class="button" disabled={!connected || pasteBusy} on:click={sendCAD}> Ctrl + Alt + Del </button>
+    <input class="input" maxlength={MAX_PASTE_LENGTH} type="text" bind:value={clipboard}>
+    <button class="button" disabled={!connected || pasteBusy} on:click={sendBuffer}> Вставить </button>
+    <button class="button" disabled={!connected || pasteBusy} on:click={sendFromClipboard}> Вставить из буфера </button>
   </div>
+  {#if pasteError}
+    <p role="alert">{pasteError}</p>
+  {/if}
   <div class="vnc-screen-container" bind:this={parent}></div>
 </div>

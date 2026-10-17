@@ -22,4 +22,5 @@ data QueryRequest = GroupDeployment Int Text (Maybe Text)
   | GroupMakeSnapshot Int Text Text Text
   | GroupDeleteSnapshot Int Text Text Text
   | GroupRollback Int Text Text Text
+  | GroupCheck Int Text (Maybe Text)
   deriving (Show, Eq)

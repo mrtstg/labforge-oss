@@ -1,6 +1,6 @@
 # jobservice: конвейер развертывания
 
-`jobservice` — фоновый воркер, который выполняет операции над виртуальными машинами и стендами.
+`jobservice` — фоновый обработчик задач, который выполняет операции над виртуальными машинами и стендами.
 Задачи он получает из очереди RabbitMQ, публикуемой сервисом `jobservice-api`. Логика развертывания
 вынесена в общую библиотеку `proxmox-deploy-toolkit` и переиспользуется также CLI-утилитой `proxmox-compose`.
 
@@ -18,23 +18,32 @@ Redis-блокировками, их продление и освобожден�
 
 ## Поток задач
 
-1. `jobservice-api` принимает задачу по HTTP и публикует её в обмен `jobserviceExchange` (очередь `jobserviceQueue`),
+1. `jobservice-api` принимает задачу по HTTP внутри Docker-сети и публикует её
+   по AMQP в обмен `jobserviceExchange` (очередь `jobserviceQueue`),
    предварительно сохранив запись задачи в базе данных.
 2. `jobservice` потребляет сообщения из очереди и декодирует их в `JobserviceTask`.
 3. В зависимости от типа задачи выполняется соответствующий обработчик.
 4. Задачи исполняются с учётом блокировок, лимитов и возможности отмены.
 
+HTTP API и AMQP-порт брокера не опубликованы на хосте основным Compose;
+при этом интерфейс управления RabbitMQ `15672` опубликован отдельно.
+Перед сохранением стандартных учётных данных брокера ограничьте и проверьте
+доступ к нему по [правилам установки](configuration.md#installation-credentials).
+Выполнение операций в PVE использует HTTPS `8006` и требует доверия сертификату.
+
 ## Обрабатываемые типы задач
 
 | Тип | Обработчик | Назначение |
 |---|---|---|
-| `updateImages` | `cacheUsedImages` | Пересчёт использования образов (какие шаблоны VM заняты стендами) |
+| `updateImages` | `cacheUsedImages` | Пересчёт использования образов (какие шаблоны ВМ заняты стендами) |
 | `allocateNode` | `allocateNode` | Выбор ноды для развертывания и подготовка `DeployConfig` |
-| `deployInstance` | `deployInstance` | Развертывание стенда (клонирование VM, сети, запуск) |
+| `deployInstance` | `deployInstance` | Развертывание стенда (клонирование ВМ, сети, запуск) |
 | `destroyInstance` | `destroyInstance` | Уничтожение стенда |
-| `powerInstance` | `jobservicePower` | Включение/выключение VM по маске действия |
+| `powerInstance` | `jobservicePower` | Включение/выключение ВМ по маске действия |
 | `snapshotInstance` | `jobserviceSnapshot` | Создание снапшота |
 | `rollbackInstance` | `jobserviceRollback` | Откат до снапшота |
+| `runChecks` | `jobserviceRunChecks` | Выполнение автоматических проверок стенда |
+
 
 ## Блокировки и ограничения
 
@@ -82,12 +91,12 @@ Redis-блокировками, их продление и освобожден�
 Перед выполнением `deployInstance`/`destroyInstance` строится транзакция действий (`planTransactionStages` +
 `planTransactionActions` в `proxmox-deploy-toolkit`):
 
-1. Собираются данные Proxmox: мосты ноды, SDN-зоны и сети, хранилища, карта VM ноды.
+1. Собираются данные Proxmox: мосты ноды, SDN-зоны и сети, хранилища, карта ВМ ноды.
 2. Для каждого элемента конфигурации определяется стадия (`NetworkExists`, `VMExists`, `TemplateExists`,
    `VMStopped`, `SnapshotExists` и.т.д) и планируются необходимые действия.
-3. Итоговый список действий (`TransactionAction`) исполняется по порядку: создание SDN-сетей, клонирование VM,
+3. Итоговый список действий (`TransactionAction`) исполняется по порядку: создание SDN-сетей, клонирование ВМ,
    назначение VMID, конфигурация cloud-init, подключение сетей,
-   запуск VM и применение сетей (`ApplySDNNetworks`).
+   запуск ВМ и применение сетей (`ApplySDNNetworks`).
 
 Доступные действия транзакции: `DeploySDNNetwork`, `DestroySDNNetwork`, `UnassignVMID`, `AssignVMID`, `CloneVM`,
 `ConfigureVM`, `ConfigureVMRaw`, `SetVMDisplay`, `CreateVM`, `DestroyVM`, `StopVM`, `StartVM`, `RemoveNetworks`,

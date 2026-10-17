@@ -70,4 +70,4 @@ jobservicePower m@(JobserviceMessageMeta { .. }) env powerOn mask = do
           let filterF = createMaskFunction vmNames mask
           let f = if powerOn then VMRunning else VMStopped
           success <- deployTransaction (map f (filter filterF deployVMs)) deploymentId deployConfig
-          unless success $ liftIO $ throwIO $ userError "Power transaction failed"
+          when (isNothing success) $ liftIO $ throwIO $ userError "Power transaction failed"

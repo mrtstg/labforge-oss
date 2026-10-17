@@ -84,28 +84,18 @@ unpackError (Left tokenError) handler          = handler tokenError
 unpackError (Right (Left clientError)) handler = handler . show $ clientError
 unpackError (Right (Right res)) _              = (pure . pure) res
 
-deployTransaction :: [TransactionStage] -> Text -> DeployConfig -> AppT Bool
+deployTransaction :: [TransactionStage] -> Text -> DeployConfig -> AppT (Maybe (TransactionData, TransactionState))
 deployTransaction stages deploymentKey deployConfig@(DeployConfig { deployParameters = DeployParams {deployUrl=deployUrl, deployNodeName=nodeName} }) = do
   cfg <- ask
   parseRes <- liftIO $ tryParseUrl (T.unpack deployUrl)
   case parseRes of
     (Left e) -> do
       $(logError) $ "Failed to parse URL: " <> T.pack e
-      --addLogToDeploymentInstance deploymentKey $ "Failed to parse URL: " <> pack e
-      --setDeploymentInstanceStatus deploymentKey Failed
-      pure False
+      pure Nothing
     (Right url) -> do
       m <- liftIO $ createProxmoxManager deployConfig
       let state = ProxmoxState url m
-      let planState = TransactionState { transactionTarget=Deploy
-        , transactionProxmoxState=state
-        , transactionLogFunction=sendLogRequest deploymentKey cfg
-        , transactionDeployConfig=deployConfig
-        , transactionDataSetF=(\_ -> pure ())
-        , transactionDataGetF=pure (TransactionData M.empty)
-        , transactionAllocateVMIDF=throwError (UnknownError "Cant allocate VMID")
-        , transactionActions=[]
-        }
+      planState <- defaultInMemoryState Deploy state (sendLogRequest deploymentKey cfg) deployConfig
       v <- liftIO $ runProxmoxClient' state $ do
         a <- P.getBridgeNodeNetworks nodeName
         (ProxmoxResponse b _) <- P.getSDNZones
@@ -116,29 +106,22 @@ deployTransaction stages deploymentKey deployConfig@(DeployConfig { deployParame
       case v of
         (Left e) -> do
           $(logError) $ "Failed to get PVE data: " <> (T.pack . show) e
-          --addLogToDeploymentInstance deploymentKey $ "Failed to get PVE data: " <> (pack . show) e
-          --setDeploymentInstanceStatus deploymentKey Failed
-          pure False
+          pure Nothing
         (Right (a, b, c, d, e)) -> do
           planRes <- liftIO $ planTransactionActions stages a b c d e planState
           case planRes of
             (Left e) -> do
               $(logError) $ "Failed to plan transaction: " <> (T.pack . show) e
-              --addLogToDeploymentInstance deploymentKey $ "Failed to plan transaction: " <> (pack . show) e
-              --setDeploymentInstanceStatus deploymentKey Failed
-              pure False
+              pure Nothing
             (Right actions) -> do
               $(logDebug) $ "Generated actions: " <> (T.pack . show) actions
               result <- (liftIO . runExceptT) $ (runStateT (unTransaction executeTransaction) (planState { transactionActions = actions }))
               case result of
                 (Left e) -> do
                   $(logError) $ "Failed to run transaction: " <> (T.pack . show) e
-                  --addLogToDeploymentInstance deploymentKey $ "Failed to run transaction: " <> (pack . show) e
-                  --setDeploymentInstanceStatus deploymentKey Failed
-                  pure False
-                (Right _) -> do
-                  --setDeploymentInstanceStatus deploymentKey (if target == Deploy then Deployed else Created)
-                  pure True
+                  pure Nothing
+                (Right r) -> do
+                  pure (Just r)
 
 sendLogRequest :: Text -> Config -> Loc -> LogSource -> LogLevel -> LogStr -> IO ()
 sendLogRequest deploymentId cfg loc src lvl msg = appTIO f cfg where
@@ -159,7 +142,7 @@ setDeploymentInstanceStatus (JobserviceMessageMeta { deploymentId = dId, Jobserv
   res <- withTokenVariable $ \token -> do
     let retry = if status == Failed then defaultRetryClientC else defaultRetryClient
     retry deploymentEnv (patchDeploymentInstance dId
-      (DeploymentPatch {patchInstanceVMLinks=Nothing, patchInstanceState=Just status, patchInstanceNetworkMap=Nothing, patchInstanceDeployConfig=Nothing}) (BearerWrapper token))
+      (DeploymentPatch {patchInstanceVMLinks=Nothing, patchInstanceState=Just status, patchInstanceNetworkMap=Nothing, patchInstanceDeployConfig=Nothing, patchInstanceCriterions=Nothing}) (BearerWrapper token))
   case res of
     (Left tokenError)          -> pure $ Left tokenError
     (Right (Left (FailureResponse _ response)))

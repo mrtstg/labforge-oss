@@ -71,6 +71,7 @@ library:
   - RabbitMQ
   - Task
   - Handler.AllocateNode
+  - Handler.Checks
   - Handler.Deployment
   - Handler.ImageUsage
   - Handler.Power

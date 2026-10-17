@@ -1,105 +1,181 @@
-# Установка при помощи установщика
+# Установка из готового дистрибутива { #bundle }
 
-Данный метод предполагает установку из готового установщика, который предоставляется с новыми
-релизами проекта. Вы можете загрузить установщик в формате `.tar.gz` архива на [странице релизов проекта](https://github.com/mrtstg/labforge-oss/releases).
+Загрузите `labforge.tar.gz` со
+[страницы выпусков GitHub](https://github.com/mrtstg/labforge-oss/releases).
+Архив содержит Docker-образы и конфигурации; компилировать сервисы
+и VNC-консоль на сервере не требуется.
 
-Загрузите интересующую вас версию, создайте произвольную директорию на конечном сервере, на который ведется установка
-и поместите туда установщик. Распакуйте его при помощи команды:
+Инструкция рассчитана на новую установку на Linux x86-64 с двумя DNS-именами
+и HTTPS 80/443. Сначала проверьте [требования](requirements.md), свободное
+место и [сетевые доступы](network-access.md). Для существующей БД нужна
+отдельная процедура обновления/восстановления.
 
+## 1. Распаковка и загрузка образов
 
-!!! note "Примечание"
-
-    В зависимости от директории, у вас может не хватить прав. Используйте sudo или можете выполнить установку от лица root.
-
-```bash
-tar xzvf labforge.tar.gz -C <целевая директория>
-```
-
-Перейдите в директорию, загрузите образы в Docker:
+Скачайте архив выбранного выпуска на сервер и распакуйте в **новый** каталог:
 
 ```bash
+mkdir labforge
+tar xzvf labforge.tar.gz -C labforge
+cd labforge
 make restore-images
 ```
 
-После, можете зачистить директорию `images` для освобождения занятого места. Создайте копию файла `docker-sample.env`:
+Не удаляйте архив или `images` до проверки успешной загрузки. Исходники
+сервисов, Node.js и Yarn для загрузки готовых образов не нужны.
+
+## 2. Общая конфигурация
 
 ```bash
 cp docker-sample.env docker.env
+chmod 600 docker.env # опционально
 ```
 
-В файле `docker.env` установите следующие параметры:
+Заполните `docker.env` до первого запуска БД:
 
-- `KC_HOSTNAME` - укажите будущую ссылку на Keycloak (например, `https://auth.mrtstg.local`)
-- `FRONTEND_HOSTNAME` - укажите будущую ссылку на UI системы (например, `https://labforge.mrtstg.local`). Также запишите домен без
-протокола в поле `FRONTEND_DOMAIN` (например, `labforge.mrtstg.local`)
-- `KC_BOOTSTRAP_ADMIN_USERNAME` и `KC_BOOTSTRAP_ADMIN_PASSWORD` - логин и пароль аккаунта администратора Keycloak
-, который создается при запуске. После, может быть удален.
-- `GRAFANA_ADMIN_PASSWORD` - пароль локального аккаунта Grafana `admin`
-- `RABBITMQ_DEFAULT_PASS` - пароль от пользователя RabbitMQ
+| Параметры | Что задать |
+|-----------|------------|
+| `KC_HOSTNAME` | `https://auth.example.org`, без завершающего `/` |
+| `FRONTEND_HOSTNAME`, `FRONTEND_DOMAIN` | `https://labforge.example.org` и `labforge.example.org` |
+| `KEYCLOAK_REALM` | Область Keycloak приложения, по умолчанию `ln2` |
+| `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD` | Первоначальная учётная запись Keycloak `master`; имя `admin` можно сохранить, пароль замените |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD` | В изолированной учебной установке можно оставить значения из образца; условия ниже |
+| `KC_DB_USERNAME`, `KC_DB_PASSWORD` | Те же значения, что `POSTGRES_USER`, `POSTGRES_PASSWORD` |
+| `RABBITMQ_DEFAULT_USER`, `RABBITMQ_DEFAULT_PASS` | Значения из образца допустимы только после ограничения доступа к порту управления `15672`; иначе задайте новый пароль |
+| `RABBITMQ_USER`, `RABBITMQ_PASS` | Те же значения, что соответствующие `RABBITMQ_DEFAULT_*` |
+| `GRAFANA_ADMIN_PASSWORD` | Новый пароль локального Grafana `admin` |
 
-После замены параметров, потребуется изменить конфигурации под домены и
-развернуть стартовый набор сервисов, в который входит база данных и Keycloak
+!!! note "Менять все учётные данные необязательно"
 
-```bash
-make replace-nginx
-make deploy-prod-minimal
-```
+    PostgreSQL работает внутри Docker-сети без публикации порта: в доверенной
+    учебной установке можно сохранить `POSTGRES_USER`, `POSTGRES_PASSWORD`
+    и совпадающие `KC_DB_USERNAME`, `KC_DB_PASSWORD`. Для RabbitMQ это допустимо
+    только после ограничения доступа к опубликованному порту `15672` и проверки
+    из разрешённой и посторонней сетей. Пароли администраторов Keycloak и Grafana
+    замените до первого запуска. Полные условия и пары параметров описаны
+    в [справочнике учётных данных](../dev-guide/configuration.md#installation-credentials).
 
-По готовности сервиса, запустим процесс генерации системных ролей.
+Сохраните остальные внутренние адреса и имена БД из образца. Файл читается
+Bash и Compose: для паролей подходит `openssl rand -hex 24`, не вставляйте
+неэкранированные специальные символы оболочки или пробелы вокруг `=`. Уже созданные пароли
+в PostgreSQL/RabbitMQ не меняются от редактирования окружения.
 
-!!! info "Как определить готовность?"
+## 3. Домены и TLS
 
-    При запуске команды `docker ps` видны три контейнера, а при команде `docker logs --tail 100 keycloak` в выводе есть строчка
-    "Running the server..."
+Прикладные API и nginx обращаются к контейнерам по HTTP внутри Docker-сети;
+для этих соединений отдельные сертификаты не нужны. HTTPS используется
+для браузеров, запросов сервисов к Keycloak через nginx и соединений с PVE.
+См. [схему внутренних соединений](network-access.md#internal-connections).
 
-```bash
-make fill-keycloak
-```
-
-В случае успеха, будет создан файл `.clients.json`. Дальше, нужно вставить данные
-в конфигурации каждого сервиса. **Для выполнения команды требуется наличие jq в системе!**
-
-```bash
-make fill-envs
-```
-
-В случае успеха на каждый `*-sample.env` файл (кроме docker-sample.env) должен создасться файл без постфикса `-sample`. В случае
-если вы планируете использовать нестандартную SDN зону (по умолчанию, `default`), потребуется в файле `jobservice.env` изменить значение поля 
-`DEPLOY_SDN_ZONE`. В этой зоне Labforge будет создавать сети для подключения виртуальных машин друг к другу
-
-Также потребуется заполнить часть значений в файле `websockify.env`:
-
-| Значение | Комментарий | Пример |
-|----------|-------------|--------|
-|PROXMOX_API_URL | URL для доступа к API Proxmox, без `/api2/json` | https://192.168.1.101:8006 |
-|PROXMOX_API_TOKEN | Токен для открытия websocket-сессий. Пользователь должен обладать как минимум `VM.Console` | PVEAPIToken=root@pam!token=0636f001-07d4-4423-a8c9-8c58261c747a |
-|PROXMOX_CA_FILE | Путь к сертификату. По умолчанию точки проброса в контейнер нет. Значение может быть пустым. | ./rootCA.pem |
-|PROXMOX_INSECURE_SKIP_VERIFY| Переключает верификацию сертификата Proxmox. Имеет значение true/false | true |
-
-
-После, потребуется поместить сертификаты на указанные Вами ранее имена в директорию `deployment/nginx/ssl-prod`:
-
-1. `labforge.crt`, `labforge.key` - сертификаты на CN домена интерфейса платформы (например, `labforge.mrtstg.local`)
-2. `keycloak.crt`, `keycloak.key` - сертификаты на CN домена системы авторизации Keycloak (например, `auth.mrtstg.local`)
-
-При отсутствии собственного CA, возможно сгенерировать самоподписанный CA при помощи системного openssl и выпустить
-сертификаты для nginx:
+Подготовьте DNS для браузеров **и контейнеров**. Для внутреннего лабораторного
+CA выпустите сертификаты с SAN через существующую Make-цель:
 
 ```bash
 make build-ca
 ```
 
-И запустить все сервисы:
+Команда кладёт нужные PEM-файлы в `deployment/nginx/ssl-prod`. При CA организации
+поместите его сертификаты вместо выпуска своим CA. Проверьте SAN, цепочку,
+ключи и настройте доверие по [инструкции TLS](certificates.md).
+Затем обновите домены в nginx-конфигурации:
 
 ```bash
-make deploy-prod
-make copy-nginx-prod
-docker restart labforge-nginx
+make replace-nginx
+grep -n server_name deployment/nginx/conf.prod/labforge.conf deployment/nginx/conf.prod/keycloak.conf
 ```
 
-Проверьте доступы к выбранным доменам, открывается ли интерфейсс и активны ли все контейнеры. 
-Установка завершена, теперь требуется [настроить систему](./postinstall.md).
+nginx-образ дистрибутива содержит файлы сборщика. На шаге полного запуска они
+будут заменены через `make copy-nginx-prod`. Эта операция меняет контейнер,
+поэтому после его пересоздания копирование нужно повторить.
+В `deployment/grafana/grafana.ini`, секции `[auth.generic_oauth]`, задайте
+`tls_skip_verify_insecure = false`.
 
-!!! note "Я что-то изменил в конфигурационных файлах, что делать?"
+Для внутреннего CA подготовьте [доверие сервисов](certificates.md#private-trust)
+после загрузки образов. Дополнительные публичные CA-файлы шлюза VNC/Grafana
+подключаются в **основном** `deployment/prod.docker-compose.yml`.
+Производная сборка требует Buildx; Node.js/Yarn и компиляция сервисов не нужны.
 
-    Выполните еще раз `make deploy-prod`. И через некоторое время рекомендуется перезапустить nginx - `docker restart labforge-nginx`
+## 4. Минимальный стек и Keycloak
+
+```bash
+make deploy-prod-minimal
+docker compose --project-name labforge -f deployment/prod.docker-compose.yml ps -a
+```
+
+Ожидаются пять сервисов: PostgreSQL, Keycloak, Redis, Loki и Alloy. Проверьте состояние контейнеров и наличие строки
+"Running the server..." при выполнении команды `docker logs --tail 250 keycloak`.
+
+После готовности:
+
+```bash
+make fill-keycloak
+chmod 600 .clients.json # опционально
+make fill-envs
+chmod 600 auth.env cluster.env deployment.env frontend.env kroki.env jobservice.env jobservice-api.env websockify.env # опционально
+```
+
+Проверьте все восемь файлов, отсутствие пустых/`null`/`<SECRET>` секретов,
+`KEYCLOAK_URL` и `AUTH_CALLBACK_URL`. При корректном доверии установите
+`KEYCLOAK_IGNORE_SSL=0` в `auth.env`. Повторный `fill-envs` сохраняет обычные
+значения, но обновляет секреты клиентов и URL авторизации; проверяйте результат,
+а не только код завершения Make.
+
+## 5. SDN и шлюз VNC { #5-sdn-vnc-gateway }
+
+В `jobservice.env` выберите `DEPLOY_SDN_ZONE`, по умолчанию `default`.
+Создайте эту зону в PVE перед первым стендом.
+В `websockify.env` заполните:
+
+| Параметр | Значение |
+|----------|----------|
+| `PROXMOX_API_URL` | `https://pve.example.org:8006`, **без** `/api2/json` |
+| `PROXMOX_API_TOKEN` | Полное значение `PVEAPIToken=user@pve!gateway=secret`; права консоли, включая `VM.Console` |
+| `PROXMOX_CA_FILE` | Пусто при публичном CA; при внутреннем CA — путь в контейнере с [подключением CA-файла в основном Compose](certificates.md#gateway-trust) |
+| `PROXMOX_INSECURE_SKIP_VERIFY` | `false` |
+
+Для внутреннего CA до полного запуска подготовьте доверие образов и нужные
+подключения файлов CA в основном Compose по [инструкции TLS](certificates.md#private-trust).
+Сохраните остальные параметры и существующие подключения файлов и каталогов сервисов.
+
+## 6. Полный запуск
+
+Запустите стандартный Make-сценарий с основным Compose для эксплуатации:
+
+```bash
+docker compose --project-name labforge -f deployment/prod.docker-compose.yml --profile app config -q
+make deploy-prod
+make copy-nginx-prod
+docker exec labforge-nginx nginx -t
+docker restart labforge-nginx
+docker compose --project-name labforge -f deployment/prod.docker-compose.yml --profile app ps -a
+docker exec labforge-rabbitmq rabbitmq-diagnostics -q ping
+```
+
+Проверьте результат **каждого** `docker cp` до продолжения. После копирования
+и перезапуска nginx использует ваши сертификаты и домены. При любом пересоздании
+nginx из дистрибутива повторите копирование, проверку и перезапуск.
+
+В текущем Compose ожидаются 20 сервисов. Проверьте повторные запуски, журналы БД,
+авторизации, обработчика задач/API, HTTPS и `/docs/` на своём домене. При старом выпуске
+состав и команды сверяйте с его файлами. `running` не заменяет проверку приложения.
+
+## 7. Настройка и проверка
+
+Выполните [пост-установочные шаги](postinstall.md): новый администратор
+Labforge со сменой временного пароля, пользователи/группы/роли, SDN-зона,
+PVE-узлы, образ ВМ и шаблон. Затем выполните
+проверки интерфейса, стенда, консоли, документации и Grafana
+на одноразовом стенде. Первоначальный администратор Keycloak не заменяет
+администратора Labforge; доступность API версии не доказывает все права PVE.
+
+## Изменения после установки
+
+После изменения окружения пересоздайте сервис через основной Compose с именем проекта `labforge` и профилем `app`; `make deploy-prod` применяет изменения.
+`docker restart` не перечитывает окружение. Для сертификатов/конфигурации nginx
+повторите:
+
+```bash
+make copy-nginx-prod
+docker exec labforge-nginx nginx -t
+docker restart labforge-nginx
+```

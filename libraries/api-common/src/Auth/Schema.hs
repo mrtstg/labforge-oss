@@ -16,6 +16,7 @@ import           Data.Text
 import           Servant.API
 
 type GroupCapture = Capture "GroupName" Text
+type GroupIDCapture = Capture "GroupID" Text
 type UserIdCapture = Capture "UserId" Text
 
 type AuthAPI = "api" :> "auth" :> ReqBody '[JSON] GrantRequest :> Post '[JSON] GrantResponse
@@ -37,3 +38,5 @@ type AuthAPI = "api" :> "auth" :> ReqBody '[JSON] GrantRequest :> Post '[JSON] G
   :<|> "api" :> "auth" :> "user" :> UserIdCapture :> AuthHeader :> Get '[JSON] BriefUser
   :<|> "api" :> "auth" :> "portal" :> Get '[JSON] ()
   :<|> "api" :> "auth" :> "user" :> UserIdCapture :> "roles" :> AuthHeader :> Get '[JSON] [Text]
+  :<|> "api" :> "auth" :> "groups" :> "id" :> GroupIDCapture :> "members" :> AuthHeader :> QueryParam "page" Int :> Get '[JSON] [BriefUser]
+  :<|> "api" :> "auth" :> "groups" :> "id" :> GroupIDCapture :> "members" :> "all" :> AuthHeader :> Get '[JSON] [BriefUser]
