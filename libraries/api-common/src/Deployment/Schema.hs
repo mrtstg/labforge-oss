@@ -8,6 +8,7 @@ module Deployment.Schema
 
 import           Api
 import           Cluster.Models.Node
+import           Data.Aeson
 import qualified Data.Map                              as M
 import           Data.Text
 import           Deployment.Models.Deployment
@@ -60,3 +61,4 @@ type DeploymentAPI = "api" :> "deployment" :> "templates" :> QueryParam "page" I
   :<|> "api" :> "deployment" :> "ownership" :> "deployment" :> Capture "userId" Text :> QueryParam "page" Int :> AuthHeader :> Get '[JSON] (PagedResponse [DeploymentTemplate])
   :<|> "api" :> "deployment" :> "deployments" :> DeploymentTemplateCapture :> "check" :> "group" :> QueryParam "group" Text :> AuthHeader :> Get '[JSON] ()
   :<|> "api" :> "deployment" :> "deployments" :> "results" :> QueryParam "deploymentId" Int :> QueryParam "groupId" Text :> AuthHeader :> Get '[JSON] [DeploymentExportedCriterion]
+  :<|> "api" :> "deployment" :> "deployments" :> "names" :> AuthHeader :> Get '[JSON] [M.Map String Value]

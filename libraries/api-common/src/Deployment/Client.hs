@@ -89,4 +89,5 @@ getPagedTemplates
   :<|> rollbackVMPort
   :<|> getUserOwnedDeployments
   :<|> callGroupCheck
-  :<|> getDeploymentGroupResults= client api
+  :<|> getDeploymentGroupResults
+  :<|> getAccessibleDeploymentsNames = client api

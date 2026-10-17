@@ -210,6 +210,13 @@ getUserOwnedDeployments userUUID pageN (BearerWrapper token) = do
     , responseTotal=templatesTotal
     }
 
+getAccessibleDeploymentsNames :: BearerWrapper -> AppT [M.Map String Value]
+getAccessibleDeploymentsNames (BearerWrapper token) = do
+  ~t@(ActiveToken { .. }) <- requireManyRealmRoles token [[deployTemplatesAdmin]]
+  let filters = templateSearchFilter t
+  templates <- runDB $ selectList filters [Desc DeploymentTemplateDataId]
+  pure $ map (\(Entity (DeploymentTemplateDataKey k) (DeploymentTemplateData { .. })) -> M.fromList [("id", Number . fromIntegral $ k), ("title", String deploymentTemplateDataTitle)]) templates
+
 getPagedDeploymentTemplates :: Maybe Int -> BearerWrapper -> AppT (PagedResponse [DeploymentTemplate])
 getPagedDeploymentTemplates pageN (BearerWrapper token) = do
   ~t@(ActiveToken { .. }) <- requireManyRealmRoles token [[deployTemplatesAdmin], [deployTemplatesCreator]]
@@ -1251,3 +1258,4 @@ deploymentServer = getPagedTemplates
   :<|> getUserOwnedDeployments
   :<|> callGroupCheck
   :<|> getDeploymentGroupResults
+  :<|> getAccessibleDeploymentsNames
