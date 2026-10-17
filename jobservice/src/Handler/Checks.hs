@@ -75,7 +75,7 @@ jobserviceRunChecks m@(JobserviceMessageMeta { .. }) = do
                 [] -> pure ()
                 criterions -> do
                   let criterionsList = zipWith (curry (first show)) [1..] criterions
-                  let actions = concatMap (\(k, DeploymentCriterion { .. }) -> [FileExists (T.unpack deploymentCriterionRunOn) (ProxmoxFileWriteRequest {filePath="/tmp/check.sh", fileEncode=False, fileContent=deploymentCriterionScript}), CommandExecuted (T.unpack deploymentCriterionRunOn) (TransactionCommand {commandStdin="", commandArgs=[T.unpack deploymentCriterionRunPath, "/tmp/check.sh"], commandId=Just k}), CommandExecuted (T.unpack deploymentCriterionRunOn) (TransactionCommand {commandId=Nothing, commandArgs=["rm", "-f", "/tmp/check.sh"], commandStdin=""})]) criterionsList
+                  let actions = concatMap (\(k, DeploymentCriterion { .. }) -> [FileExists (T.unpack deploymentCriterionRunOn) (ProxmoxFileWriteRequest {filePath="/tmp/check" <> k <> ".sh", fileEncode=False, fileContent=deploymentCriterionScript}), CommandExecuted (T.unpack deploymentCriterionRunOn) (TransactionCommand {commandStdin="", commandArgs=[T.unpack deploymentCriterionRunPath, "/tmp/check" <> k <> ".sh"], commandId=Just k}), CommandExecuted (T.unpack deploymentCriterionRunOn) (TransactionCommand {commandId=Nothing, commandArgs=["rm", "-f", "/tmp/check" <> k <> ".sh"], commandStdin=""})]) criterionsList
                   result <- deployTransaction actions deploymentId deployConfig
                   case result of
                     Nothing -> do
