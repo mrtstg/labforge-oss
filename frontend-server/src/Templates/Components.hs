@@ -105,6 +105,15 @@ genericGroupActionFormData group = [shamlet|
       mask: "",
       force: false,
       sendRequest() {
+        if (this.action == "check") {
+          let url = "/api/deployment/deployments/" + deploymentId + "/" + this.action + "/group?group=" + encodeURIComponent(this.group)
+          fetch(url).then(r => {
+            unwrapError(r, () => { this.addNotification("Отправлен запрос на проверку для группы " + this.group) }, (e) => this.addNotification(e))
+          }).catch(err => {
+            this.addNotification("Ошибка: " + err)
+            console.log(err);
+          });
+        }
         if (this.action == "deploy" || this.action == "destroy") {
           let url = "/api/deployment/deployments/" + deploymentId + "/" + this.action + "/group?group=" + encodeURIComponent(this.group) + "&force=" + (this.force && this.action == "destroy" ? '1' : '0')
           fetch(url).then(r => {
@@ -189,6 +198,7 @@ genericGroupActionForm templateId groups = [shamlet|
         <option value=makesnap> Сделать снапшот
         <option value=delsnap> Удалить снапшот
         <option value=rollback> Откатить стенды
+        <option value=check> Выполнить проверку
   <template *{[("x-if", "action == 'turnon' || action == 'turnoff' || action == 'rollback' || action == 'makesnap' || action == 'delsnap'")]}>
     <div>
       <label .label> Маска действия

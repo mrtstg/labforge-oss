@@ -217,16 +217,7 @@ tasksPage pageN t = do
             <tr>
               <td> #{ describeJobserviceTaskKind jobserviceTask }
               <td>
-                $if jobserviceTaskStatus == "running"
-                  <b> Выполняется
-                $else
-                  $if jobserviceTaskStatus == "queued"
-                    <i> В очереди
-                  $else
-                    $if jobserviceTaskStatus == "cancelled"
-                      <i> Завершена по тайм-ауту неактивности
-                    $else
-                      #{ jobserviceTaskStatus }
+                ^{prettyTaskStatus jobserviceTaskStatus}
               <td> #{prettifyTaskLifetime $ ts - jobserviceTaskStatusTimestamp} (#{ prettifyTaskLifetime $ ts - jobserviceTaskTimestamp })
               <td> #{ checkAuthor jobserviceTaskMeta }
               <td> #{ checkUser jobserviceTaskMeta }

@@ -13,6 +13,7 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program; if not, see <http://www.gnu.org/licenses>. -}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE QuasiQuotes       #-}
 {-# LANGUAGE RecordWildCards   #-}
 module Utils where
 
@@ -36,6 +37,8 @@ import           Data.Text.Encoding
 import           Deployment.Models.Deployment
 import           Jobservice.Models
 import           Service.Environment
+import           Text.Blaze.Html
+import           Text.Hamlet
 import           Text.Printf
 
 prettyEncode :: (ToJSON a) => a -> String
@@ -54,6 +57,13 @@ addMessageToSession (ActiveToken { .. }) msg = do
         (Just oldValue) -> do
           asks sessionMessages >>= \x -> liftIO . atomically $ modifyTVar x (M.insert uuid $ oldValue ++ [msg])
       pure ()
+
+prettyTaskStatus :: Text -> Html
+prettyTaskStatus "running"   = [shamlet|<b> Выполняется|]
+prettyTaskStatus "queued"    = [shamlet|<i> В очереди|]
+prettyTaskStatus "cancelled" = [shamlet|<span> Тайм-аут|]
+prettyTaskStatus "completed" = [shamlet|<span> Завершена|]
+prettyTaskStatus anyOther    = [shamlet|<span> #{anyOther}|]
 
 prettyDeployStatus :: DeploymentStatus -> String
 prettyDeployStatus Deployed   = "Развернут"
