@@ -913,6 +913,7 @@ getDeploymentInstance instanceId (BearerWrapper token) = do
               , instanceVMPower = M.empty
               , instanceNetworkMap=if deploymentOwnership /= TemplateOwner then Nothing else Just deploymentInstanceDataNetworkNamesMap
               , instanceCriterions=if deploymentOwnership == TemplateOwner || deploymentCheckShareResults deploymentTemplateDataCheckPolicy then deploymentInstanceDataResults else []
+              , instanceLastCheckTime=if deploymentOwnership == TemplateOwner || deploymentCheckShareResults deploymentTemplateDataCheckPolicy then deploymentInstanceDataLastCheckUpdateTime else 0
               }
             case deploymentInstanceDataDeployConfig of
               Nothing -> pure base

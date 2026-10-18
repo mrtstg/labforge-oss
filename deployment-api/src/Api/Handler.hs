@@ -41,6 +41,7 @@ import           Deployment.Models.Deployment
 import qualified Jobservice.Client            as J
 import           Jobservice.Models
 import           Models
+import           Proxmox.Models.Agent
 import           Service.Environment
 import           System.Random
 import           Utils.Time
@@ -84,9 +85,13 @@ handleTask _ (GroupDeployment tID groupName authorID) = do
         ] []
       jobserviceEnv <- asks $ getEnvFor JobserviceAPI
       mapM_ (\(Entity (DeploymentInstanceDataKey t) (DeploymentInstanceData { .. })) -> withTokenVariable $ \token -> defaultRetryClient jobserviceEnv $ J.insertJobserviceMessage' (JobserviceDeployInstance {}) (Just JobserviceMessageMeta {targetUserId=Just deploymentInstanceDataOwnerId, actionGroup=Just groupKey, authorId=authorID, deploymentId=t, templateId=(fromIntegral . fromSqlKey) deploymentInstanceDataParent}) (BearerWrapper token)) existingDeployments
-      newDeploymentsKeys <- createMissingDeployments (DeploymentTemplateDataKey $ fromIntegral tID) tID (Just groupKey) authorID users
-      newDeployments <- runDB $ selectList [ DeploymentInstanceDataId <-. map DeploymentInstanceDataKey newDeploymentsKeys ] []
-      mapM_ (\(Entity (DeploymentInstanceDataKey t) (DeploymentInstanceData { .. })) -> withTokenVariable $ \token -> defaultRetryClient jobserviceEnv $ J.insertJobserviceMessage' ((JobserviceAllocateNode {})) (Just JobserviceMessageMeta {targetUserId=Just deploymentInstanceDataOwnerId, actionGroup=Just groupKey, authorId=authorID, deploymentId=t, templateId=(fromIntegral . fromSqlKey) deploymentInstanceDataParent}) (BearerWrapper token)) newDeployments
+      templateData <- runDB $ selectFirst [ DeploymentTemplateDataId ==. DeploymentTemplateDataKey (fromIntegral tID) ] []
+      case templateData of
+        Nothing -> pure ()
+        (Just (Entity _ deploymentTemplate)) -> do
+          newDeploymentsKeys <- createMissingDeployments deploymentTemplate (DeploymentTemplateDataKey $ fromIntegral tID) tID (Just groupKey) authorID users
+          newDeployments <- runDB $ selectList [ DeploymentInstanceDataId <-. map DeploymentInstanceDataKey newDeploymentsKeys ] []
+          mapM_ (\(Entity (DeploymentInstanceDataKey t) (DeploymentInstanceData { .. })) -> withTokenVariable $ \token -> defaultRetryClient jobserviceEnv $ J.insertJobserviceMessage' ((JobserviceAllocateNode {})) (Just JobserviceMessageMeta {targetUserId=Just deploymentInstanceDataOwnerId, actionGroup=Just groupKey, authorId=authorID, deploymentId=t, templateId=(fromIntegral . fromSqlKey) deploymentInstanceDataParent}) (BearerWrapper token)) newDeployments
 handleTask _ (GroupDestroy tID groupName authorID forceDestroy) = do
   $(logDebug) $ "Creating group destroy for " <> groupName <> "(" <> (pack . show) tID <> ")"
   authEnv <- asks $ getEnvFor AuthService
@@ -199,8 +204,8 @@ handleTask _ r = do
   $(logInfo) $ (pack . show) r
   pure ()
 
-createMissingDeployments :: Key DeploymentTemplateData -> Int -> Maybe Text -> Maybe Text -> [BriefUser] -> AppT [Text]
-createMissingDeployments tID tIDnum groupKey authorID = helper [] where
+createMissingDeployments :: DeploymentTemplateData -> Key DeploymentTemplateData -> Int -> Maybe Text -> Maybe Text -> [BriefUser] -> AppT [Text]
+createMissingDeployments (DeploymentTemplateData { .. }) tID tIDnum groupKey authorID = helper [] where
   helper :: [Text] -> [BriefUser] -> AppT [Text]
   helper acc [] = pure acc
   helper acc (BriefUser { .. }:users) = do
@@ -213,7 +218,7 @@ createMissingDeployments tID tIDnum groupKey authorID = helper [] where
         , deploymentInstanceDataOwnerId=userID
         , deploymentInstanceDataNetworkNamesMap=M.empty
         , deploymentInstanceDataDeployConfig=Nothing
-        , deploymentInstanceDataResults=[]
+        , deploymentInstanceDataResults=map (\(DeploymentCriterion { .. }) -> DeploymentCriterionResult {deploymentCriterionResultName=deploymentCriterionName, deploymentCriterionResult=ProxmoxExecResponse {execStdoutCropped=False, execStdout=Nothing, execStderrCropped=False, execStderr=Nothing, execSignal=Nothing, execExitcode=Just (-1), execExited=True}}) deploymentTemplateDataChecks
         , deploymentInstanceDataLastAccessedTime=0
         , deploymentInstanceDataLastCheckUpdateTime=0
         }

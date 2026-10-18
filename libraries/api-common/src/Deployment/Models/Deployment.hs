@@ -137,7 +137,7 @@ instance FromJSON DeploymentTemplatePatch where
     <$> v .:? "title"
     <*> v .:? "vms"
     <*> v .:? "availableVMs"
-    <*> (v .:? "existingNetworks" <|> v .:? "networks")
+    <*> v .:? "networks"
     <*> v .:? "snapshot"
     <*> v .:? "criterions"
     <*> v .:? "checkPolicy"
@@ -288,16 +288,17 @@ instance FromJSON DeploymentPatch where
     <*> v .:? "results"
 
 data DeploymentInstance = DeploymentInstance
-  { instanceTitle        :: !Text
-  , instanceOf           :: !Int
-  , instanceDeployConfig :: !(Maybe DeployConfig)
-  , instanceNetworkMap   :: !(Maybe (M.Map String String))
-  , instanceLogs         :: ![Text]
-  , instanceVMLinks      :: !(M.Map Text Text)
-  , instanceVMPower      :: !(M.Map Text Bool)
-  , instanceState        :: !DeploymentStatus
-  , instanceUser         :: !Text
-  , instanceCriterions   :: ![DeploymentCriterionResult]
+  { instanceTitle         :: !Text
+  , instanceOf            :: !Int
+  , instanceDeployConfig  :: !(Maybe DeployConfig)
+  , instanceNetworkMap    :: !(Maybe (M.Map String String))
+  , instanceLogs          :: ![Text]
+  , instanceVMLinks       :: !(M.Map Text Text)
+  , instanceVMPower       :: !(M.Map Text Bool)
+  , instanceState         :: !DeploymentStatus
+  , instanceUser          :: !Text
+  , instanceCriterions    :: ![DeploymentCriterionResult]
+  , instanceLastCheckTime :: !Int
   } deriving (Show)
 
 instance ToJSON DeploymentInstance where
@@ -312,6 +313,7 @@ instance ToJSON DeploymentInstance where
     , "userId" .= instanceUser
     , "vmPower" .= instanceVMPower
     , "results" .= instanceCriterions
+    , "lastCheckTime" .= instanceLastCheckTime
     ]
 
 instance FromJSON DeploymentInstance where
@@ -326,3 +328,4 @@ instance FromJSON DeploymentInstance where
     <*> v .: "state"
     <*> v .: "userId"
     <*> v .:? "results" .!= []
+    <*> v .:? "lastCheckTime" .!= 0

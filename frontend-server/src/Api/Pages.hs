@@ -200,7 +200,7 @@ tasksPage pageN t = do
       <div>
         <h1 .title.is-3> Задачи
     <div .table-container>
-      <table .table.is-fullwidth>
+      <table .table.is-fullwidth.is-striped>
         <thead>
           <tr>
             <th> Задача
@@ -1094,6 +1094,8 @@ instancePage dID t Nothing = do
   let showText = "open ? 'Закрыть' : 'Открыть'" :: String
   displayName <- if Just instanceUser == tokenUUID then pure Nothing else getUserName instanceUser
 
+  checkTime <- liftIO $ if instanceLastCheckTime <= 0 then pure "" else formatUnixTimeLocal instanceLastCheckTime <&> \x -> "(" <> x <> ")"
+
   let head' = [shamlet|
 <style>
   .svg__container svg {
@@ -1176,11 +1178,11 @@ instancePage dID t Nothing = do
       <div x-data="{open:true}">
         <div .is-flex.is-flex-direction-row>
           <div .pr-5>
-            <h2 .subtitle.is-4> Результат проверки
+            <h2 .subtitle.is-4> Результат проверки #{checkTime}
           <div>
             <button .button @click="open = ! open" x-text=#{showText}>
         <div x-show="open">
-          <table .table.is-fullwidth>
+          <table .table.is-fullwidth.is-striped.is-hoverable>
             <thead>
               <tr>
                 <th> Критерий
@@ -1195,7 +1197,7 @@ instancePage dID t Nothing = do
                        <span> -
                      $of (Just v)
                        $if v == -1
-                         <span> Ошибка проверки
+                         <span> Ошибка проверки/не проверялось
                        $else
                          <span> #{v}
   $case instanceDeployConfig
