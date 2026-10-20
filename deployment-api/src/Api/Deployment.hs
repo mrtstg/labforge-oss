@@ -901,8 +901,8 @@ getDeploymentInstance instanceId (BearerWrapper token) = do
           sendJSONError err403 (JSONError "instanceHidden" "Instance is hidden" Null) else do
             logs <- runDB $ do
               if deploymentOwnership /= TemplateOwner then pure [] else do
-                logs <- selectList [ DeploymentInstanceLogOf ==. instanceKey ] [ LimitTo 100, Asc DeploymentInstanceLogTs ]
-                pure $ map (deploymentInstanceLogContent . entityVal) logs
+                logs <- selectList [ DeploymentInstanceLogOf ==. instanceKey ] [ LimitTo 100, Desc DeploymentInstanceLogTs ]
+                pure $ map (deploymentInstanceLogContent . entityVal) $ reverse logs
             let base = DeploymentInstance { instanceVMLinks=M.mapKeys T.pack $ M.map T.pack (if deploymentOwnership == TemplateOwner then deploymentInstanceDataVmLinks else M.filterWithKey (\k _ -> T.pack k `elem` deploymentTemplateDataAvailableVMs) deploymentInstanceDataVmLinks)
               , instanceUser=deploymentInstanceDataOwnerId
               , instanceTitle=deploymentTemplateDataTitle
