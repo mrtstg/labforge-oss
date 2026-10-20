@@ -51,15 +51,10 @@ const unwrapError = (r, success, error) => {
 }
 |]
 
-codemirrorField :: String -> String -> Html
-codemirrorField fieldId bindTo = let
-  v = [
-    ("x-data", "{editor:null}"),
-    ("x-init", "editor = CodeMirror.fromTextArea(document.getElementById(\"" <> fieldId <> "\"), {lineNumbers: true, tabSize: 4}); editor.on('change', () => " <> bindTo <> " = editor.getValue())")]
-  in [shamlet|
-<div *{v}>
-  <textarea id="#{preEscapedToMarkup fieldId}" x-model=#{preEscapedToMarkup bindTo}>
-|]
+codemirrorField :: String -> Html
+codemirrorField bindTo = let
+  v = [("x-data", ""),("x-init", "const editor = CodeMirror.fromTextArea($el, {lineNumbers: true,tabSize: 4});editor.setValue(" <> bindTo <> ");editor.on('change', () => {" <> bindTo <> "=editor.getValue();});")]
+  in [shamlet|<textarea *{v}>|]
 
 genericInstanceActionFormData :: Html
 genericInstanceActionFormData = [shamlet|
