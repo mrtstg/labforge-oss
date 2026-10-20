@@ -111,6 +111,7 @@ type PagesAPI = AuthHeader' :> QueryParam "page" Int :> Get '[HTML] Html
   :<|> "tasks" :> QueryParam "page" Int :> AuthHeader' :> Get '[HTML] Html
   :<|> "tasks" :> Capture "taskId" Text :> "cancel" :> AuthHeader' :> Get '[HTML] Html
   :<|> "tasks" :> "group" :> Capture "groupId" Text :> "cancel" :> AuthHeader' :> Get '[HTML] Html
+  :<|> "image" :> Capture "imageId" Int :> "edit" :> AuthHeader' :> Get '[HTML] Html
 
 globalDecoder' :: AppT (Either ClientError a) -> AppT a
 globalDecoder' v = do
@@ -154,6 +155,7 @@ pagesServer = indexPage
   :<|> tasksPage
   :<|> deleteTaskPage
   :<|> deleteTaskGroup
+  :<|> imageEditPage
 
 deleteTaskGroup :: Text -> Maybe BearerWrapper -> AppT Html
 deleteTaskGroup groupId t = do
@@ -370,6 +372,62 @@ deleteInstancePage did t = do
   _ <- globalDecoder' $ defaultRetryClientC env (C.callInstanceDestroy did userToken)
   tempRedirectTo $ "/deployment/" <> show instanceOf <> "/instances"
 
+imageEditPage :: Int -> Maybe BearerWrapper -> AppT Html
+imageEditPage imageID t = let
+  renderEnv :: M.Map String String -> Text
+  renderEnv = T.pack . Data.List.intercalate "\n" . map (\(k,v) -> k <> "=" <> v) . M.toList
+  afterbody (ConfigTemplate { .. }) = [shamlet|
+<script>
+  ^{unwrapErrorFunction}
+  document.addEventListener('alpine:init', () => {
+    Alpine.data("imageForm", () => ({
+      env: #{(preEscapedToMarkup . prettyEncode) $ renderEnv configTemplateDefaultEnv},
+      envPath: "#{configTemplateEnvPath}",
+      enabled: true,
+      sendRequest() {
+        var payload = JSON.stringify({env: this.env, envPath: this.envPath});
+        this.enabled = false;
+        fetch("/api/deployment/templates/#{imageID}", {
+          method: "PATCH",
+          body: payload,
+          headers: {
+            'Content-Type': 'application/json'
+          }
+        }).then(r => {
+          unwrapError(r, () => { window.location.reload(); }, (e) => {this.addNotification(e); this.enabled = true})
+        }).catch(err => {
+          console.log(err);
+          this.enabled = true;
+        });
+      }
+    }))
+  })
+|]
+  in do
+  token <- canViewImages t
+  let ~(Just userToken) = t
+  env <- asks $ getEnvFor DeploymentService
+  template@(ConfigTemplate { .. }) <- globalDecoder' $ defaultRetryClientC env (C.getTemplateByID imageID userToken)
+  (\v -> baseTemplate token Nothing (Just "Образы") v (Just $ afterbody template)) [shamlet|
+<div .container>
+  <form .box.block x-data=imageForm>
+    <div .field>
+      <label .label> Название шаблона
+      <div .control>
+        <input .input disabled type=text value=#{configTemplateName}>
+        <p .help> Изменение имени и ID шаблона не текущий момент недоступно
+    <div .field>
+      <label .label> Путь к команде env
+      <div .control>
+        <input .input type=text x-model:string="envPath">
+    <div .field>
+      <label .label> Окружение образа
+      <p .help> В формате KEY=VALUE, с новой строки
+      <div .control>
+        ^{codemirrorField "env"}
+    <button type=button .button.is-success.is-fullwidth x-bind:disabled="!enabled" x-on:click=sendRequest> Изменить
+|]
+
 imagesPage :: Maybe Int -> Maybe BearerWrapper -> AppT Html
 imagesPage pageN t = do
   token <- canViewImages t
@@ -407,6 +465,7 @@ imagesPage pageN t = do
           <th> VMID
           <th> Кол-во использований
           <th>
+          <th>
       <tbody>
         $forall (ConfigTemplate { .. }) <- images
           <tr>
@@ -421,6 +480,8 @@ imagesPage pageN t = do
                     #{imageUsageModalForm (length arr) arr}
                   $else
                     0
+            <td>
+              <a href=/image/#{configTemplateID}/edit> Редактировать
             <td>
               <a href=/image/#{configTemplateID}/delete> Удалить
     <nav .pagination.is-centered>
