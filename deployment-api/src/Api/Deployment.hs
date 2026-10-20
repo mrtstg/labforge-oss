@@ -212,7 +212,7 @@ getUserOwnedDeployments userUUID pageN (BearerWrapper token) = do
 
 getAccessibleDeploymentsNames :: BearerWrapper -> AppT [M.Map String Value]
 getAccessibleDeploymentsNames (BearerWrapper token) = do
-  ~t@(ActiveToken { .. }) <- requireManyRealmRoles token [[deployTemplatesAdmin]]
+  ~t@(ActiveToken { .. }) <- requireManyRealmRoles token [[deployTemplatesCreator]]
   let filters = templateSearchFilter t
   templates <- runDB $ selectList filters [Desc DeploymentTemplateDataId]
   pure $ map (\(Entity (DeploymentTemplateDataKey k) (DeploymentTemplateData { .. })) -> M.fromList [("id", Number . fromIntegral $ k), ("title", String deploymentTemplateDataTitle)]) templates
@@ -789,7 +789,7 @@ getDeploymentGroupResults (Just deploymentId) (Just groupID) (BearerWrapper toke
       let userName = maybe deploymentInstanceDataOwnerId briefDisplayName $ M.lookup deploymentInstanceDataOwnerId usersMap
       helper (acc ++ map (\(DeploymentCriterionResult {deploymentCriterionResultName=name, deploymentCriterionResult=resp}) -> DeploymentExportedCriterion {exportedCriterionUserName=userName, exportedCriterionUserId=deploymentInstanceDataOwnerId, exportedCriterionScore=fromMaybe (-1) (execExitcode resp), exportedCriterionName=name, exportedCriterionCheckedAt=deploymentInstanceDataLastCheckUpdateTime} ) deploymentInstanceDataResults) ls usersMap
   in do
-  t <- requireRealmRoles token ["user-read"]
+  t <- requireToken token
   let templateKey = DeploymentTemplateDataKey . fromIntegral $ deploymentId
   template' <- runDB $ get templateKey
   case template' of
