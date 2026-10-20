@@ -57,6 +57,7 @@ import           Database.Persist
 import           Database.Persist.Postgresql
 import           Deployment.Models.Deployment
 import           Deployment.Models.Stats
+import           Deployment.Models.Template
 import           Deployment.Schema
 import           Jobservice.Client
 import qualified Jobservice.Client                        as J
@@ -142,6 +143,36 @@ getPagedTemplates pageN (BearerWrapper token) = do
     , responsePageSize=pageSize
     , responseObjects=map (\(Entity k (MachineTemplateData { .. })) -> ConfigTemplate {configTemplateID=(fromIntegral . fromSqlKey) k, configTemplateName=T.unpack machineTemplateDataName, configTemplateEnvPath=T.unpack machineTemplateDataEnvPath, configTemplateDefaultEnv=machineTemplateDataEnv}) tmpls
     }
+
+getTemplateByID :: Int -> BearerWrapper -> AppT ConfigTemplate
+getTemplateByID templateID (BearerWrapper token) = do
+  _ <- requireManyRealmRoles token [[templateAdminRole], [templateReadRole]]
+  let templateKey = MachineTemplateDataKey . fromIntegral $ templateID
+  template' <- runDB $ get templateKey
+  case template' of
+    Nothing -> sendJSONError err404 (JSONError "notFound" "Template not found" Null)
+    (Just (MachineTemplateData { .. })) -> do
+      pure (ConfigTemplate
+        { configTemplateDefaultEnv=machineTemplateDataEnv
+        , configTemplateEnvPath=T.unpack machineTemplateDataEnvPath
+        , configTemplateName=T.unpack machineTemplateDataName
+        , configTemplateID=templateID
+        })
+
+patchTemplate :: Int -> DeploymentImagePatch -> BearerWrapper -> AppT ()
+patchTemplate templateID (DeploymentImagePatch { .. }) (BearerWrapper token) = let
+  f :: [Update MachineTemplateData]
+  f = [ MachineTemplateDataEnvPath =. fromJust imagePatchEnvPath | isJust imagePatchEnvPath ] <>
+    [ MachineTemplateDataEnv =. fromJust imagePatchDefaultEnv | isJust imagePatchDefaultEnv ]
+  in do
+  _ <- requireRealmRoles token [templateAdminRole]
+  let templateKey = MachineTemplateDataKey . fromIntegral $ templateID
+  template' <- runDB $ get templateKey
+  case template' of
+    Nothing -> sendJSONError err404 (JSONError "notFound" "Template not found" Null)
+    (Just _) -> do
+      runDB $ updateWhere [ MachineTemplateDataId ==. templateKey ] f
+      pure ()
 
 deleteTemplate :: Int -> BearerWrapper -> AppT ()
 deleteTemplate templateID (BearerWrapper token) = do
@@ -1235,6 +1266,8 @@ rollbackVMPort vmPort (Just snapName) (BearerWrapper token) = do
 deploymentServer :: ServerT DeploymentAPI AppT
 deploymentServer = getPagedTemplates
   :<|> deleteTemplate
+  :<|> patchTemplate
+  :<|> getTemplateByID
   :<|> createTemplate
   :<|> getPagedDeploymentTemplates
   :<|> createDeploymentTemplate

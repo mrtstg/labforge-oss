@@ -7,12 +7,12 @@ module Deployment.Schema
   ) where
 
 import           Api
-import           Cluster.Models.Node
 import           Data.Aeson
 import qualified Data.Map                              as M
 import           Data.Text
 import           Deployment.Models.Deployment
 import           Deployment.Models.Stats
+import           Deployment.Models.Template
 import           Proxmox.Deploy.Models.Config.Template
 import           Proxmox.Models.Snapshot
 import           Servant.API
@@ -23,6 +23,8 @@ type DeploymentInstanceCapture = Capture "DeploymentInstanceID" Text
 
 type DeploymentAPI = "api" :> "deployment" :> "templates" :> QueryParam "page" Int :> AuthHeader :> Get '[JSON] (PagedResponse [ConfigTemplate])
   :<|> "api" :> "deployment" :> "templates" :> Capture "templateID" Int :> AuthHeader :> Delete '[JSON] ()
+  :<|> "api" :> "deployment" :> "templates" :> Capture "templateID" Int :> ReqBody '[JSON] DeploymentImagePatch :> AuthHeader :> Patch '[JSON] ()
+  :<|> "api" :> "deployment" :> "templates" :> Capture "templateID" Int :> AuthHeader :> Get '[JSON] ConfigTemplate
   :<|> "api" :> "deployment" :> "templates" :> ReqBody '[JSON] ConfigTemplate :> AuthHeader :> Post '[JSON] ()
   :<|> "api" :> "deployment" :> "deployments" :> QueryParam "page" Int :> AuthHeader :> Get '[JSON] (PagedResponse [DeploymentTemplate])
   :<|> "api" :> "deployment" :> "deployments" :> ReqBody '[JSON] DeploymentCreate :> AuthHeader :> Post '[JSON] ()

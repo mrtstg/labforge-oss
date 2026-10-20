@@ -42,6 +42,8 @@ module Deployment.Client
   , getDeploymentGroupResults
   , getAccessibleDeploymentsNames
   , callInstanceCheck
+  , patchTemplate
+  , getTemplateByID
   ) where
 
 import           Data.Proxy
@@ -54,6 +56,8 @@ api = Proxy
 
 getPagedTemplates
   :<|> deleteTemplate
+  :<|> patchTemplate
+  :<|> getTemplateByID
   :<|> createTemplate
   :<|> getPagedDeploymentTemplates
   :<|> createDeploymentTemplate
