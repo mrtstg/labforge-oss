@@ -37,7 +37,7 @@ type DeploymentAPI = "api" :> "deployment" :> "templates" :> QueryParam "page" I
   :<|> "api" :> "deployment" :> "deployments" :> DeploymentTemplateCapture :> "power" :> "group" :> QueryParam "group" Text :> QueryParam "mask" Text :> QueryFlag "on" :> AuthHeader :> Get '[JSON] ()
   :<|> "api" :> "deployment" :> "vmid" :> NodeNameCapture :> DeploymentInstanceCapture :> QueryParam "amount" Int :> AuthHeader :> Get '[JSON] [Int]
   :<|> "api" :> "deployment" :> "display" :> NodeNameCapture :> DeploymentInstanceCapture :> QueryParam "amount" Int :> AuthHeader :> Get '[JSON] [Int]
-  :<|> "api" :> "deployment" :> "deployments" :> DeploymentTemplateCapture :> "instances" :> QueryParam "page" Int :> QueryParam "group" Text :> AuthHeader :> Get '[JSON] (PagedResponse [DeploymentInstanceBrief])
+  :<|> "api" :> "deployment" :> "deployments" :> DeploymentTemplateCapture :> "instances" :> QueryParam "page" Int :> QueryParam "group" Text :> QueryParam "q" Text :> AuthHeader :> Get '[JSON] (PagedResponse [DeploymentInstanceBrief])
   :<|> "api" :> "deployment" :> "instances" :> "my" :> QueryParam "page" Int :> AuthHeader :> Get '[JSON] (PagedResponse [DeploymentInstanceBrief])
   :<|> "api" :> "deployment" :> "instances" :> DeploymentInstanceCapture :> AuthHeader :> Get '[JSON] DeploymentInstance
   :<|> "api" :> "deployment" :> "instances" :> DeploymentInstanceCapture :> "power" :> QueryFlag "on" :> AuthHeader :> Get '[JSON] ()
@@ -45,7 +45,7 @@ type DeploymentAPI = "api" :> "deployment" :> "templates" :> QueryParam "page" I
   :<|> "api" :> "deployment" :> "vm" :> Capture "VmPort" Text :> "power" :> "switch" :> AuthHeader :> Get '[JSON] PowerState
   :<|> "api" :> "deployment" :> "vm" :> Capture "VmPort" Text :> "networks" :> AuthHeader :> Get '[JSON] (M.Map String String)
   :<|> "api" :> "deployment" :> "vmport" :> "access" :> Header' '[Required] "X-VM-PORT" Text :> AuthHeader :> Get '[JSON] ()
-  :<|> "api" :> "deployment" :> "deployments" :> DeploymentTemplateCapture :> "instances" :> "stats" :> QueryParam "group" Text :> AuthHeader :> Get '[JSON] DeploymentStats
+  :<|> "api" :> "deployment" :> "deployments" :> DeploymentTemplateCapture :> "instances" :> "stats" :> QueryParam "group" Text :> QueryParam "q" Text :> AuthHeader :> Get '[JSON] DeploymentStats
   :<|> "api" :> "deployment" :> "instances" :> DeploymentInstanceCapture :> "destroy" :> AuthHeader :> Get '[JSON] ()
   :<|> "api" :> "deployment" :> "instances" :> DeploymentInstanceCapture :> "snapshot" :> QueryParam "snapname" Text :> QueryParam "mask" Text :> QueryFlag "delete" :> QueryFlag "rollback" :> AuthHeader :> Get '[JSON] ()
   :<|> "api" :> "deployment" :> "network" :> NodeNameCapture :> Capture "DeploymentInstanceID" Text :> QueryParam "amount" Int :> AuthHeader :> Get '[JSON] [String]

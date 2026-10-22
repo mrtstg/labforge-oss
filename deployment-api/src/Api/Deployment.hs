@@ -205,7 +205,7 @@ deployInstanceAdmin = "deployment-instance-admin"
 
 templateSearchFilter :: IntrospectResponse -> Maybe Text -> [Filter DeploymentTemplateData]
 templateSearchFilter InactiveToken _ = error "Unreachable"
-templateSearchFilter (ActiveToken { .. }) q = [ DeploymentTemplateDataOwnerId ==. fromMaybe "" tokenUUID | deployTemplatesAdmin `elem` tokenRealmRoles]
+templateSearchFilter (ActiveToken { .. }) q = [ DeploymentTemplateDataOwnerId ==. fromMaybe "" tokenUUID | not $ deployTemplatesAdmin `elem` tokenRealmRoles]
   <> [ Filter DeploymentTemplateDataTitle (FilterValue $ T.concat ["%", fromJust q, "%"]) (BackendSpecificFilter "LIKE") | isJust q]
 
 templateOffsetFilter :: Int -> [SelectOpt DeploymentTemplateData]
@@ -760,16 +760,24 @@ callInstanceDestroy instanceKey (BearerWrapper token) = do
         _ <- withTokenVariable'' $ \t -> defaultRetryClient jobserviceEnv (J.insertJobserviceMessage' (JobserviceDestroyInstance {}) (Just JobserviceMessageMeta {targetUserId=Just deploymentInstanceDataOwnerId, actionGroup=Nothing, authorId=tokenUUID, templateId=(fromIntegral . fromSqlKey) deploymentInstanceDataParent, deploymentId=instanceKey}) (BearerWrapper t))
         pure ()
 
-generateGroupDeploymentFilter :: Maybe Text -> AppT [Filter DeploymentInstanceData]
-generateGroupDeploymentFilter Nothing = pure []
-generateGroupDeploymentFilter (Just "") = pure []
-generateGroupDeploymentFilter (Just group) = do
+generateGroupDeploymentFilter :: Maybe Text -> Maybe Text -> AppT [Filter DeploymentInstanceData]
+generateGroupDeploymentFilter Nothing _ = pure []
+generateGroupDeploymentFilter (Just "") _ = pure []
+generateGroupDeploymentFilter (Just group) q = let
+  qF Nothing _ = True
+  qF (Just "") _ = True
+  qF (Just t) v | T.strip t == "" = True
+                | otherwise = T.toLower t `T.isInfixOf` T.toLower v
+  in do
   Config { .. } <- ask
   r <- withTokenVariable' $ \t -> do
     defaultRetryClientC authEnv (getAllGroupMembers group (BearerWrapper t))
   case r of
     (Left _) -> sendJSONError err400 (JSONError "badRequest" "Cant get group members" Null)
-    (Right users) -> pure [DeploymentInstanceDataOwnerId <-. map userID users]
+    (Right users) -> do
+      $(logInfo) $ T.pack $ show (map briefDisplayName users)
+      let filteredUsers = filter (qF q . briefDisplayName) users
+      pure [DeploymentInstanceDataOwnerId <-. map userID filteredUsers]
 
 patchDeploymentInstance :: Text -> DeploymentPatch -> BearerWrapper -> AppT ()
 patchDeploymentInstance dId patch (BearerWrapper token) = let
@@ -790,8 +798,8 @@ patchDeploymentInstance dId patch (BearerWrapper token) = let
     _ <- runDB $ updateWhere [ DeploymentInstanceDataId ==. instanceKey ] ts
     pure ()
 
-getDeploymentInstancesStats :: Int -> Maybe Text -> BearerWrapper -> AppT DeploymentStats
-getDeploymentInstancesStats tID targetGroup (BearerWrapper token) = do
+getDeploymentInstancesStats :: Int -> Maybe Text -> Maybe Text -> BearerWrapper -> AppT DeploymentStats
+getDeploymentInstancesStats tID targetGroup q (BearerWrapper token) = do
   t <- requireToken token
   let instanceKey = DeploymentTemplateDataKey . fromIntegral $ tID
   template' <- runDB $ exists [ DeploymentTemplateDataId ==.instanceKey ]
@@ -799,7 +807,7 @@ getDeploymentInstancesStats tID targetGroup (BearerWrapper token) = do
     isOwner <- isDeploymentTemplateOwner t instanceKey
     if not isOwner then sendJSONError err403 (JSONError "notOwner" "You're not owner of template!" Null)
     else do
-      f <- generateGroupDeploymentFilter targetGroup
+      f <- generateGroupDeploymentFilter targetGroup q
       (failedAmount, destroyingAmount, deployingAmount, deployedAmount, createdAmount) <- runDB $ do
         f1 <- count $ [ DeploymentInstanceDataParent ==. instanceKey, DeploymentInstanceDataState ==. Failed ] <> f
         f2 <- count $ [ DeploymentInstanceDataParent ==. instanceKey, DeploymentInstanceDataState ==. Destroying ] <> f
@@ -842,8 +850,8 @@ getDeploymentGroupResults (Just deploymentId) (Just groupID) (BearerWrapper toke
             instances <- runDB $ selectList [ DeploymentInstanceDataOwnerId <-. M.keys usersMap, DeploymentInstanceDataParent ==. templateKey ] []
             pure $ gatherCriternions instances usersMap
 
-getDeploymentTemplateInstances :: Int -> Maybe Int -> Maybe Text -> BearerWrapper -> AppT (PagedResponse [DeploymentInstanceBrief])
-getDeploymentTemplateInstances tID pageN targetGroup (BearerWrapper token) = do
+getDeploymentTemplateInstances :: Int -> Maybe Int -> Maybe Text -> Maybe Text -> BearerWrapper -> AppT (PagedResponse [DeploymentInstanceBrief])
+getDeploymentTemplateInstances tID pageN targetGroup q (BearerWrapper token) = do
   t <- requireToken token
   let templateKey = DeploymentTemplateDataKey . fromIntegral $ tID
   template' <- runDB $ get templateKey
@@ -854,7 +862,7 @@ getDeploymentTemplateInstances tID pageN targetGroup (BearerWrapper token) = do
       if not isOwner then
         sendJSONError err403 (JSONError "notOwner" "You're not owner of template!" Null)
       else do
-        f <- generateGroupDeploymentFilter targetGroup
+        f <- generateGroupDeploymentFilter targetGroup q
         let page = max 1 $ fromMaybe 1 pageN
         instancesCount <- runDB . count $ [ DeploymentInstanceDataParent ==. (DeploymentTemplateDataKey . fromIntegral $ tID)] <> f
         instances <- runDB $ selectList ([ DeploymentInstanceDataParent ==. (DeploymentTemplateDataKey . fromIntegral $ tID)] <> f) [LimitTo pageSize, OffsetBy $ pageSize * (page - 1)]

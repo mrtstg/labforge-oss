@@ -106,13 +106,15 @@ type PagesAPI = AuthHeader' :> QueryParam "page" Int :> Get '[HTML] Html
   :<|> "image" :> Capture "imageId" Int :> "delete" :> AuthHeader' :> Get '[HTML] Html
   :<|> "image" :> "my" :> QueryParam "page" Int :> AuthHeader' :> Get '[HTML] Html
   :<|> "image" :> "create" :> MultipartForm Mem ConfigTemplate :> AuthHeader' :> Post '[HTML] Html
-  :<|> "deployment" :> Capture "deploymentId" Int :> "instances" :> QueryParam "page" Int :> QueryParam "refresh" Int :> QueryParam "group" Text :> AuthHeader' :> Get '[HTML] Html
+  :<|> "deployment" :> Capture "deploymentId" Int :> "instances" :> QueryParam "page" Int :> QueryParam "refresh" Int :> QueryParam "group" Text :> QueryParam "q" Text :> AuthHeader' :> Get '[HTML] Html
   :<|> "deployment" :> Capture "deploymentId" Int :> "copy" :> AuthHeader' :> Get '[HTML] Html
   :<|> "instance" :> Capture "instanceID" Text :> "power" :> AuthHeader' :> QueryParam "power" Int :> Get '[HTML] Html
   :<|> "tasks" :> QueryParam "page" Int :> AuthHeader' :> Get '[HTML] Html
   :<|> "tasks" :> Capture "taskId" Text :> "cancel" :> AuthHeader' :> Get '[HTML] Html
   :<|> "tasks" :> "group" :> Capture "groupId" Text :> "cancel" :> AuthHeader' :> Get '[HTML] Html
   :<|> "image" :> Capture "imageId" Int :> "edit" :> AuthHeader' :> Get '[HTML] Html
+
+encodeQ = T.decodeUtf8 . urlEncode True . T.encodeUtf8
 
 globalDecoder' :: AppT (Either ClientError a) -> AppT a
 globalDecoder' v = do
@@ -255,16 +257,16 @@ tasksPage pageN t = do
             <a .pagination-link href=/tasks?page=#{preEscapedToHtml $ page + 1}> #{page + 1}
 |]
 
-deploymentInstancesPage :: Int -> Maybe Int -> Maybe Int -> Maybe Text -> Maybe BearerWrapper -> AppT Html
-deploymentInstancesPage did pageN refreshFlag groupFlag t = do
+deploymentInstancesPage :: Int -> Maybe Int -> Maybe Int -> Maybe Text -> Maybe Text -> Maybe BearerWrapper -> AppT Html
+deploymentInstancesPage did pageN refreshFlag groupFlag q t = do
   token <- requireToken' t
   let ~(Just userToken) = t
   env <- asks $ getEnvFor DeploymentService
   let page = unpackPage pageN
   let refreshValue = fromMaybe 0 refreshFlag
   let refresh = refreshValue == 1
-  (DeploymentStats { .. }) <- globalDecoder' $ defaultRetryClientC env (C.getDeploymentInstancesStats did groupFlag userToken)
-  r@(PagedResponse { responseObjects=instances, responseTotal=total }) <- globalDecoder' $ defaultRetryClientC env (C.getDeploymentTemplateInstances did (Just page) groupFlag userToken)
+  (DeploymentStats { .. }) <- globalDecoder' $ defaultRetryClientC env (C.getDeploymentInstancesStats did groupFlag q userToken)
+  r@(PagedResponse { responseObjects=instances, responseTotal=total }) <- globalDecoder' $ defaultRetryClientC env (C.getDeploymentTemplateInstances did (Just page) groupFlag q userToken)
   authEnv <- asks $ getEnvFor AuthService
   allRoles <- withTokenVariable' $ \token' -> do
     globalDecoder' $ defaultRetryClientC authEnv (Auth.getAllGroups (BearerWrapper token'))
@@ -273,18 +275,28 @@ deploymentInstancesPage did pageN refreshFlag groupFlag t = do
   let hasNext = hasNextPages page r
   let totallyEmpty = page == 1 && total == 0
   let group = fromMaybe "" groupFlag
-  let (opts :: [(String, String)]) = [("x-init", "$watch('group', (newValue, oldValue) => { let u = new URL(document.URL); u.searchParams.delete('page'); u.searchParams.delete('refresh'); u.searchParams.delete('group'); u.searchParams.append('group', newValue); window.location.replace(u.href); })")]
+  let searchForm = [shamlet|
+<form action="">
+  <div .is-flex.is-flex-direction-row>
+    <input .input.is-info.is-medium type="text" placeholder="Поиск" name="q" value="#{fromMaybe "" q}">
+    <input .button.is-medium type=submit value=Поиск>
+  <div .control>
+    <label .label> Группа
+    <div .select>
+      <select name=group>
+          <option value="">
+        $forall group <- roleNames
+          <option value=#{group} :(groupFlag == Just group):selected> #{group}
+|]
   (\v -> baseTemplate token Nothing ((Just . T.unpack) $ if not . null $ instances then briefDeploymentTitle (head instances) <> ": стенды" else "Стенды") v (Just genericInstanceActionFormData)) [shamlet|
 <div .container>
-  <div .box.mb-3 x-data={group:null} *{opts}>
-    <h2 .subtitle.is-5> Показывать для группы
-    ^{genericLargeSelectForm "group" roleNames}
   $if totallyEmpty
     <h1 .title.is-3>
       $if T.length group > 0
         Нет развернутых стендов на группу #{group}!
       $else
         Нет развернутых стендов!
+    ^{searchForm}
   $else
     <div .is-flex.is-flex-direction-row.is-align-items-center>
       <div>
@@ -297,18 +309,12 @@ deploymentInstancesPage did pageN refreshFlag groupFlag t = do
         $else
           <h1 .title.is-3> Стенды
       <div>
-        <a .button href=/deployment/#{did}/instances?page=#{page}&refresh=#{abs $ refreshValue - 1}&group=#{encodeText group}>
+        <a .button href=/deployment/#{did}/instances?page=#{page}&refresh=#{abs $ refreshValue - 1}&group=#{encodeText group}&q=#{maybe "" encodeQ q}>
           $if not refresh
             Включить автообновление
           $else
             Выключить автообновление
-      $case groupFlag
-        $of Nothing
-        $of (Just group)
-          $if T.length group > 0
-            <div>
-              <a .button href=/deployment/#{did}/instances?page=#{page}>
-                Сбросить фильтр
+    ^{searchForm}
     <div .box>
       $if createdAmount /= 0
         <p> Создано: #{createdAmount} / #{total}
@@ -346,12 +352,12 @@ deploymentInstancesPage did pageN refreshFlag groupFlag t = do
       <ul .pagination-list>
         $if page /= 1
           <li>
-            <a .pagination-link href=/deployment/#{did}/instances?page=#{preEscapedToHtml $ page - 1}&group=#{encodeText group}> #{page - 1}
+            <a .pagination-link href=/deployment/#{did}/instances?page=#{preEscapedToHtml $ page - 1}&group=#{encodeText group}> #{page - 1}&q=#{maybe "" encodeQ q}
         <li>
           <a .pagination-link.is-current> #{page}
         $if hasNext
           <li>
-            <a .pagination-link href=/deployment/#{did}/instances?page=#{preEscapedToHtml $ page + 1}&group=#{encodeText group}> #{page + 1}
+            <a .pagination-link href=/deployment/#{did}/instances?page=#{preEscapedToHtml $ page + 1}&group=#{encodeText group}> #{page + 1}&q=#{maybe "" encodeQ q}
 $if refresh
   <script>
     $if totallyEmpty
@@ -953,7 +959,6 @@ deploymentListPage pageN q t = do
     <input .button.is-medium type=submit value=Поиск>
 |]
 
-  let encodeQ = T.decodeUtf8 . urlEncode True . T.encodeUtf8
   let hiddenModal = [(":class", "hidden_show ? 'is-active' : ''")] :: [(String, String)]
   (\v -> baseTemplate token Nothing (Just "Развертывания") v (Just $ genericGroupActionFormData (if null allRoles then Nothing else (Just $ head allRoles)))) [shamlet|
 <div .container>
