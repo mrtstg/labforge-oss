@@ -26,7 +26,7 @@ type DeploymentAPI = "api" :> "deployment" :> "templates" :> QueryParam "page" I
   :<|> "api" :> "deployment" :> "templates" :> Capture "templateID" Int :> ReqBody '[JSON] DeploymentImagePatch :> AuthHeader :> Patch '[JSON] ()
   :<|> "api" :> "deployment" :> "templates" :> Capture "templateID" Int :> AuthHeader :> Get '[JSON] ConfigTemplate
   :<|> "api" :> "deployment" :> "templates" :> ReqBody '[JSON] ConfigTemplate :> AuthHeader :> Post '[JSON] ()
-  :<|> "api" :> "deployment" :> "deployments" :> QueryParam "page" Int :> AuthHeader :> Get '[JSON] (PagedResponse [DeploymentTemplate])
+  :<|> "api" :> "deployment" :> "deployments" :> QueryParam "page" Int :> QueryParam "q" Text :> AuthHeader :> Get '[JSON] (PagedResponse [DeploymentTemplate])
   :<|> "api" :> "deployment" :> "deployments" :> ReqBody '[JSON] DeploymentCreate :> AuthHeader :> Post '[JSON] ()
   :<|> "api" :> "deployment" :> "deployments" :> DeploymentTemplateCapture :> AuthHeader :> Get '[JSON] DeploymentTemplate
   :<|> "api" :> "deployment" :> "deployments" :> DeploymentTemplateCapture :> AuthHeader :> Delete '[JSON] ()

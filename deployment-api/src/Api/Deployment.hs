@@ -203,10 +203,10 @@ deployTemplatesCreator = "deployment-create"
 deployTemplateAlloc = "deployment-alloc"
 deployInstanceAdmin = "deployment-instance-admin"
 
-templateSearchFilter :: IntrospectResponse -> [Filter DeploymentTemplateData]
-templateSearchFilter InactiveToken = error "Unreachable"
-templateSearchFilter (ActiveToken { .. }) = if deployTemplatesAdmin `elem` tokenRealmRoles then [] else
-  [ DeploymentTemplateDataOwnerId ==. fromMaybe "" tokenUUID ]
+templateSearchFilter :: IntrospectResponse -> Maybe Text -> [Filter DeploymentTemplateData]
+templateSearchFilter InactiveToken _ = error "Unreachable"
+templateSearchFilter (ActiveToken { .. }) q = [ DeploymentTemplateDataOwnerId ==. fromMaybe "" tokenUUID | deployTemplatesAdmin `elem` tokenRealmRoles]
+  <> [ Filter DeploymentTemplateDataTitle (FilterValue $ T.concat ["%", fromJust q, "%"]) (BackendSpecificFilter "LIKE") | isJust q]
 
 templateOffsetFilter :: Int -> [SelectOpt DeploymentTemplateData]
 templateOffsetFilter page = [OffsetBy $ (page - 1) * pageSize, LimitTo pageSize, Desc DeploymentTemplateDataId]
@@ -245,15 +245,15 @@ getUserOwnedDeployments userUUID pageN (BearerWrapper token) = do
 getAccessibleDeploymentsNames :: BearerWrapper -> AppT [M.Map String Value]
 getAccessibleDeploymentsNames (BearerWrapper token) = do
   ~t@(ActiveToken { .. }) <- requireManyRealmRoles token [[deployTemplatesCreator]]
-  let filters = templateSearchFilter t
+  let filters = templateSearchFilter t Nothing
   templates <- runDB $ selectList filters [Desc DeploymentTemplateDataId]
   pure $ map (\(Entity (DeploymentTemplateDataKey k) (DeploymentTemplateData { .. })) -> M.fromList [("id", Number . fromIntegral $ k), ("title", String deploymentTemplateDataTitle)]) templates
 
-getPagedDeploymentTemplates :: Maybe Int -> BearerWrapper -> AppT (PagedResponse [DeploymentTemplate])
-getPagedDeploymentTemplates pageN (BearerWrapper token) = do
+getPagedDeploymentTemplates :: Maybe Int -> Maybe Text -> BearerWrapper -> AppT (PagedResponse [DeploymentTemplate])
+getPagedDeploymentTemplates pageN q (BearerWrapper token) = do
   ~t@(ActiveToken { .. }) <- requireManyRealmRoles token [[deployTemplatesAdmin], [deployTemplatesCreator]]
   let page = max 1 $ fromMaybe 1 pageN
-  let filters = templateSearchFilter t
+  let filters = templateSearchFilter t q
   templatesTotal <- runDB $ count filters
   templates <- runDB $ selectList filters (templateOffsetFilter page)
   hiddenGroups <- runDB $ mapM (\v -> selectList [ DeploymentTemplateHideDeployment ==. entityKey v ] []) templates

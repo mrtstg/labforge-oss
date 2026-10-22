@@ -31,11 +31,11 @@ import           Api.Retry
 import           App.Types
 import qualified Auth.Client                     as Auth
 import           Auth.Token
-import           Control.Exception (throwIO)
 import           Config
 import           Control.Concurrent
 import           Control.Concurrent.STM
 import           Control.Concurrent.STM.TVar
+import           Control.Exception               (throwIO)
 import           Control.Monad                   (forever, when)
 import           Control.Monad.IO.Class
 import           Control.Monad.Logger
@@ -72,7 +72,7 @@ getAllTemplates = let
   helper acc page = do
     env <- asks $ getEnvFor DeploymentService
     res <- withTokenVariable $ \token -> do
-      defaultRetryClientC env (getPagedDeploymentTemplates (Just page) (BearerWrapper token))
+      defaultRetryClientC env (getPagedDeploymentTemplates (Just page) Nothing (BearerWrapper token))
     case res of
       (Left _) -> $(logError) "Token issue error" >> pure Nothing
       (Right r) -> do

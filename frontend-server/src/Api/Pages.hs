@@ -63,6 +63,7 @@ import qualified Jobservice.Client                        as Jobservice
 import           Jobservice.Models
 import           Kroki.Client
 import           Models.JSONError
+import           Network.HTTP.Types
 import           Network.URI.Encode                       (encodeText)
 import           Proxmox.Deploy.Models.Config
 import           Proxmox.Deploy.Models.Config.Deploy
@@ -87,7 +88,7 @@ import           Text.Printf
 import           Utils
 import           Utils.Time
 
-type AuthHeader' = Header "Authorization" BearerWrapper
+type AuthHeader' = Servant.Header "Authorization" BearerWrapper
 
 type PagesAPI = AuthHeader' :> QueryParam "page" Int :> Get '[HTML] Html
   :<|> "notfound" :> Get '[HTML] Html
@@ -99,7 +100,7 @@ type PagesAPI = AuthHeader' :> QueryParam "page" Int :> Get '[HTML] Html
   :<|> "vnc" :> Capture "vmPort" Text :> AuthHeader' :> Get '[HTML] Html
   :<|> "vnc" :> Capture "vmPort" Text :> "full" :> AuthHeader' :> Get '[HTML] Html
   :<|> "deployment" :> "create" :> AuthHeader' :> Get '[HTML] Html
-  :<|> "deployment" :> "my" :> QueryParam "page" Int :> AuthHeader' :> Get '[HTML] Html
+  :<|> "deployment" :> "my" :> QueryParam "page" Int :> QueryParam "q" Text :> AuthHeader' :> Get '[HTML] Html
   :<|> "deployment" :> Capture "deploymentId" Int :> "delete" :> AuthHeader' :> Get '[HTML] Html
   :<|> "deployment" :> Capture "deploymentId" Int :> "edit" :> AuthHeader' :> Get '[HTML] Html
   :<|> "image" :> Capture "imageId" Int :> "delete" :> AuthHeader' :> Get '[HTML] Html
@@ -929,8 +930,8 @@ vncPage vmPort t = let
   unless vmOn $ addMessageToSession token "Виртуальная машина выключена. Включите ее на странице стенда, доступ на данной странице восстановится автоматически."
   baseTemplate token (Just head) (Just "VNC") body (Just after)
 
-deploymentListPage :: Maybe Int -> Maybe BearerWrapper -> AppT Html
-deploymentListPage pageN t = do
+deploymentListPage :: Maybe Int -> Maybe Text -> Maybe BearerWrapper -> AppT Html
+deploymentListPage pageN q t = do
   ~token@(ActiveToken { .. }) <- canCreateDeployments t
   let ~(Just userToken) = t
   let page = unpackPage pageN
@@ -939,19 +940,29 @@ deploymentListPage pageN t = do
     globalDecoder' $ defaultRetryClientC authEnv (Auth.getAllGroups (BearerWrapper token'))
   let roleNames = map groupName allRoles
   env <- asks $ getEnvFor DeploymentService
-  d@(PagedResponse {responseTotal=totalDeployments, responseObjects=deployments}) <- globalDecoder' $ defaultRetryClientC env (C.getPagedDeploymentTemplates (Just page) userToken)
+  d@(PagedResponse {responseTotal=totalDeployments, responseObjects=deployments}) <- globalDecoder' $ defaultRetryClientC env (C.getPagedDeploymentTemplates (Just page) q userToken)
   let foreignOwners = map templateOwner $ filter (\t -> (Just . templateOwner) t /= tokenUUID) deployments
   foreignOwnersMap <- gatherUsers foreignOwners
   let hasNext = hasNextPages page d
   let totallyEmpty = page == 1 && totalDeployments == 0
 
+  let searchForm = [shamlet|
+<form action="">
+  <div .is-flex.is-flex-direction-row>
+    <input .input.is-info.is-medium type="text" placeholder="Поиск" name="q" value="#{fromMaybe "" q}">
+    <input .button.is-medium type=submit value=Поиск>
+|]
+
+  let encodeQ = T.decodeUtf8 . urlEncode True . T.encodeUtf8
   let hiddenModal = [(":class", "hidden_show ? 'is-active' : ''")] :: [(String, String)]
   (\v -> baseTemplate token Nothing (Just "Развертывания") v (Just $ genericGroupActionFormData (if null allRoles then Nothing else (Just $ head allRoles)))) [shamlet|
 <div .container>
   $if totallyEmpty
     <h1 .title.is-3> Нет доступных развертываний!
+    ^{searchForm}
   $else
     <h1 .title.is-3> Доступные развертывания
+    ^{searchForm}
     <div .columns.is-multiline>
     $forall (DeploymentTemplate { .. }) <- deployments
       <div .column x-data="{hidden_show:false}">
@@ -1030,12 +1041,12 @@ deploymentListPage pageN t = do
       <ul .pagination-list>
         $if page /= 1
           <li>
-            <a .pagination-link href=/deployment/my?page=#{preEscapedToHtml $ page - 1}> #{page - 1}
+            <a .pagination-link href=/deployment/my?page=#{preEscapedToHtml $ page - 1}&q=#{maybe "" encodeQ q}> #{page - 1}
         <li>
           <a .pagination-link.is-current> #{page}
         $if hasNext
           <li>
-            <a .pagination-link href=/deployment/my?page=#{preEscapedToHtml $ page + 1}> #{page + 1}
+            <a .pagination-link href=/deployment/my?page=#{preEscapedToHtml $ page + 1}&q=#{maybe "" encodeQ q}> #{page + 1}
 |]
 
 indexPage :: Maybe BearerWrapper -> Maybe Int -> AppT Html
