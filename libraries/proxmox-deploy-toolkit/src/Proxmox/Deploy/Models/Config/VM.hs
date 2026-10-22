@@ -38,9 +38,9 @@ import           Data.Scientific                 (fromFloatDigits)
 import qualified Data.Text                       as T
 import           Network.URI.Encode
 import           Parsers
+import           Proxmox.Deploy.Utils
 import           Proxmox.Models.NetworkInterface
 import           Proxmox.Models.Storage
-import           Utils
 
 data ConfigVMStorageType = IdeDisk | SataDisk | ScsiDisk | VirtIODisk deriving (Eq, Ord, Enum)
 
@@ -156,26 +156,27 @@ instance FromJSON ConfigVMNetwork where
   parseJSON _ = error "ConfigVMNetwork has invalid type"
 
 data ConfigVM = TemplatedConfigVM
-  { configVMParentTemplate :: !String
-  , configVMName           :: !String
-  , configVMID             :: !(Maybe Int)
-  , configVMDelay          :: !Int
-  , configVMNetworks       :: !(Maybe [ConfigVMNetwork])
-  , configVMCleanNetworks  :: !Bool
-  , configVMRunning        :: !Bool
-  , configVMStorage        :: !(Maybe String)
-  , configVMDisplay        :: !(Maybe Int)
-  , configVMCores          :: !(Maybe Int)
-  , configVMCPULimit       :: !(Maybe Float)
-  , configVMMemory         :: !(Maybe Int)
-  , configVMTags           :: ![String]
-  , configVMInitUser       :: !(Maybe String)
-  , configVMInitPassword   :: !(Maybe String)
-  , configVMInitUpgrade    :: !Bool
-  , configVMInitDNS        :: !(Maybe String)
-  , configVMInitDomain     :: !(Maybe String)
-  , configVMInitSSHKeys    :: !(Maybe String)
-  , configVMDisks          :: ![ConfigVMDisk]
+  { configVMParentTemplate  :: !String
+  , configVMName            :: !String
+  , configVMID              :: !(Maybe Int)
+  , configVMDelay           :: !Int
+  , configVMNetworks        :: !(Maybe [ConfigVMNetwork])
+  , configVMCleanNetworks   :: !Bool
+  , configVMRunning         :: !Bool
+  , configVMStorage         :: !(Maybe String)
+  , configVMDisplay         :: !(Maybe Int)
+  , configVMCores           :: !(Maybe Int)
+  , configVMCPULimit        :: !(Maybe Float)
+  , configVMMemory          :: !(Maybe Int)
+  , configVMTags            :: ![String]
+  , configVMInitUser        :: !(Maybe String)
+  , configVMInitPassword    :: !(Maybe String)
+  , configVMInitUpgrade     :: !Bool
+  , configVMInitDNS         :: !(Maybe String)
+  , configVMInitDomain      :: !(Maybe String)
+  , configVMInitSSHKeys     :: !(Maybe String)
+  , configVMDisks           :: ![ConfigVMDisk]
+  , configVMInitialSnapshot :: !(Maybe String)
   } | RawVM
   { configVMName         :: !String
   , configVMID           :: !(Maybe Int)
@@ -274,6 +275,7 @@ instance ToJSON ConfigVM where
     , "cloudinit_domain" .= configVMInitDomain
     , "cloudinit_sshkeys" .= configVMInitSSHKeys
     , "disks" .= configVMDisks
+    , "initial_snapshot" .= configVMInitialSnapshot
     ]
 
 instance FromJSON ConfigVM where
@@ -311,6 +313,7 @@ instance FromJSON ConfigVM where
       <*> nonEmptyStringParser (KM.lookup "cloudinit_domain" v)
       <*> nonEmptyStringParser (KM.lookup "cloudinit_sshkeys" v)
       <*> v .:? "disks" .!= []
+      <*> v .:? "initial_snapshot"
     _anyOtherType -> fail "clone_from field has incorrect value type!"
 
 isTemplateVM :: ConfigVM -> Bool

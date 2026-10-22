@@ -74,6 +74,7 @@ import           Proxmox.Deploy.Models.Config.Network
 import           Proxmox.Deploy.Models.Config.Template
 import           Proxmox.Deploy.Models.Config.VM
 import           Proxmox.Deploy.Ssl
+import           Proxmox.Deploy.Utils                     (matchSnapshotRequirements)
 import           Proxmox.Models
 import           Proxmox.Models.Agent
 import           Proxmox.Models.Cluster

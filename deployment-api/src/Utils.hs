@@ -29,14 +29,6 @@ leaveLastItem item = helper [] where
 hasItem :: (Eq a) => a -> [a] -> Bool
 hasItem item = foldr (\ el -> (||) (item == el)) False
 
-matchSnapshotRequirements :: String -> Bool
-matchSnapshotRequirements "" = False
-matchSnapshotRequirements s | length s > 30 = False
-                            | length s < 3 = False
-                            | otherwise = case s of
-  ('_':_) -> False
-  (fC:otherSyms) -> fC `elem` ['a'..'z'] ++ ['A'..'Z'] && all (`elem` ['a'..'z'] ++ ['A'..'Z'] ++ ['0'..'9'] ++ ['_']) otherSyms
-
 suggestNetworkBridges :: [Map String String] -> M.Map String String -> Map String String
 suggestNetworkBridges l namesMap = helper M.empty l where
   helper :: Map String String -> [Map String String] -> Map String String
@@ -49,11 +41,6 @@ suggestNetworkBridges l namesMap = helper M.empty l where
         case filter (\v -> v /= bridgeValue && (length . filter (== ':')) v >= 5) (map snd (M.toList device)) of
           []      -> helper acc devices
           (mac:_) -> helper (M.insert mac newBridge acc) devices
-
---findVMByPort :: Text -> AppT (Maybe (ConfigVM, DeploymentInstanceData))
---findVMByPort port = do
---  related <- findInstanceByVMPort port
---  pure $ fmap (\(Entity _ instanceData, vm) -> (vm, instanceData)) related
 
 iterLetters :: Int -> [String]
 iterLetters 1 = map (:[]) ['a'..'z']

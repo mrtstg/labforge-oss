@@ -27,6 +27,7 @@ module Proxmox.Deploy.Models.Transaction
   , defaultTransactionDelayAfter
   , TransactionCommand(..)
   , defaultInMemoryState
+  , isVMConfigAction
   ) where
 
 import           Control.Concurrent.STM
@@ -41,6 +42,7 @@ import           Control.Monad.Trans.State             (StateT)
 import           Data.Aeson
 import qualified Data.Map                              as M
 import           Data.Text                             (Text)
+import qualified Data.Text                             as T
 import           Proxmox.Deploy.Models.Config
 import           Proxmox.Deploy.Models.Config.Network
 import           Proxmox.Deploy.Models.Config.Template
@@ -104,7 +106,38 @@ data TransactionAction
   | UpdateNodeNetworks
   | ExecuteCommand String TransactionCommand
   | WriteFile String ProxmoxFileWriteRequest
+  | AfterVMConfig String TransactionAction
   deriving (Show, Eq)
+
+-- function that returns True is action changes PVE config of VM
+isVMConfigAction :: String -> TransactionAction -> Bool
+isVMConfigAction vmName (CloneVM ProxmoxVMCloneParams {proxmoxVMCloneName=cloneName}) = Just (T.pack vmName) == cloneName
+isVMConfigAction vmName (ConfigureVM targetName _) = vmName == targetName
+isVMConfigAction vmName (ConfigureVMRaw targetName _) = vmName == targetName
+isVMConfigAction vmName (SetVMDisplay targetName _) = vmName == targetName
+isVMConfigAction vmName (RemoveNetworks targetName) = vmName == targetName
+isVMConfigAction vmName (AttachNetwork targetName _) = vmName == targetName
+isVMConfigAction vmName (TransactionDelayAfter _ action) = isVMConfigAction vmName action
+isVMConfigAction vmName (DetachNetwork targetName _) = vmName == targetName
+isVMConfigAction vmName (AllocateDisk targetName _) = vmName == targetName
+isVMConfigAction vmName (AfterVMConfig _ action) = isVMConfigAction vmName action
+isVMConfigAction _ (DeploySDNNetwork _) = False
+isVMConfigAction _ (DestroySDNNetwork _) = False
+isVMConfigAction _ (UnassignVMID _) = False
+isVMConfigAction _ (AssignVMID _) = False
+isVMConfigAction _ (CreateVM _) = False
+isVMConfigAction _ (DestroyVM _) = False
+isVMConfigAction _ (StopVM _) = False
+isVMConfigAction _ (StartVM _) = False
+isVMConfigAction _ (MakeSnapshot _ _) = False
+isVMConfigAction _ (DeleteSnapshot _ _) = False
+isVMConfigAction _ (RollbackVM _ _) = False
+isVMConfigAction _ ApplySDNNetworks = False
+isVMConfigAction _ (CreateBridge _) = False
+isVMConfigAction _ (DestroyBridge _) = False
+isVMConfigAction _ UpdateNodeNetworks = False
+isVMConfigAction _ (ExecuteCommand _ _) = False
+isVMConfigAction _ (WriteFile _ _) = False
 
 data DeployTarget = Deploy | Destroy deriving (Show, Eq)
 

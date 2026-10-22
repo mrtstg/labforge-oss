@@ -1,5 +1,5 @@
 name:                proxmox-deploy-toolkit
-version:             0.1.3.13
+version:             0.1.3.16
 github:              "learnew2/proxmox-deploy-toolkit"
 license:             GPL-3.0-or-later
 author:              "Ilya Zamaratskikh"
@@ -56,6 +56,7 @@ library:
     - Proxmox.Deploy.Transaction
     - Proxmox.Deploy.Types
     - Proxmox.Deploy.VM
+    - Proxmox.Deploy.Utils
     - Proxmox.Deploy.Models.Config
     - Proxmox.Deploy.Models.Transaction
     - Proxmox.Deploy.Models.Config.VM

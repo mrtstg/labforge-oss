@@ -315,6 +315,11 @@ genericDeploymentForm = let
             <div .control>
               <input .input type=number x-model.number="vms[index]['delay']">
           <div .field>
+            <label .label> Стартовый снапшот
+            <div .control>
+              <input .input type=text x-model="vms[index]['initial_snapshot']">
+            <p .help> В формате имени снапшота Proxmox. Выполняется после клонирования и конфигурации VM.
+          <div .field>
             <label .label> Кол-во ядер
             <div .control>
               <input .input type=number x-model.number="vms[index]['cores']">

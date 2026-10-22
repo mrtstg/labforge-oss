@@ -52,6 +52,7 @@ import           Proxmox.Deploy.Models.Transaction
 import qualified Proxmox.Deploy.Models.Transaction        as TS
 import           Proxmox.Deploy.Ssl
 import           Proxmox.Deploy.Types
+import           Proxmox.Deploy.Utils
 import           Proxmox.Models
 import           Proxmox.Models.Agent
 import           Proxmox.Models.Cluster
@@ -68,7 +69,6 @@ import           Proxmox.Models.VMConfig
 import           Proxmox.Retry
 import           Proxmox.Schema                           (ProxmoxState (ProxmoxState))
 import           Servant.Client
-import           Utils
 
 snapshotPresent :: Text -> ProxmoxResponse [ProxmoxSnapshot] -> Bool
 snapshotPresent snapName (ProxmoxResponse { proxmoxData = snaps }) = any ((==) snapName . snapshotName) snaps
@@ -225,6 +225,12 @@ applySDNWrapper reloadFunction = do
     (Right _)     -> pure ()
 
 executeTransactionAction :: TransactionAction -> StatefulTransactionT ()
+executeTransactionAction act@(AfterVMConfig vmName action) = do
+  oldState@(TransactionState { .. }) <- get
+  if any (isVMConfigAction vmName) transactionActions then do
+    $(logInfo) "Moving AfterVMConfig action next"
+    put (oldState { transactionActions = head transactionActions:act:tail transactionActions })
+  else executeTransactionAction action
 executeTransactionAction (AssignVMID vmName) = do
   (TransactionState { .. }) <- get
   (TransactionData vmIDMap cmds) <- transactionDataGetF
@@ -720,9 +726,9 @@ executeTransaction = do
       transactionDataGetF
     (action:stages) -> do
       $(logInfo) $ T.pack $ "Executing stage " <> show action
-      () <- executeTransactionAction action
       oldState <- get
       put (oldState { transactionActions = stages })
+      () <- executeTransactionAction action
       executeTransaction
 
 getVMIDRange :: Int -> [Int] -> [Int]
@@ -826,7 +832,7 @@ planTransactionActions stages bridges sdnZones sdnNetworks storages vmMap state'
           (Just _) -> helper ts acc -- TODO: reconfig VM (and unify vm check, wtf)
           Nothing -> do
             helper ts (CreateVM vm:acc)
-  helper ((VMExists vm@(TemplatedConfigVM { configVMParentTemplate = parentTemplateName, configVMName = vmName, configVMID = vmID, configVMStorage = vmStorage, configVMDisplay = vmDisplay, configVMDisks = vmDisks })):ts) acc = do
+  helper ((VMExists vm@(TemplatedConfigVM { configVMParentTemplate = parentTemplateName, configVMName = vmName, configVMID = vmID, configVMStorage = vmStorage, configVMDisplay = vmDisplay, configVMDisks = vmDisks, configVMInitialSnapshot = vmSnapshot })):ts) acc = do
     (TransactionState { transactionDeployConfig = deployConfig@(DeployConfig { deployTemplates = vmTemplates, deployParameters = DeployParams { deployNodeName = deployNodeName }, deployAgent = deployAgent }), .. }) <- get
     data' <- transactionDataGetF
     case filter ((==) parentTemplateName . configTemplateName) vmTemplates of
@@ -836,9 +842,8 @@ planTransactionActions stages bridges sdnZones sdnNetworks storages vmMap state'
           case vmStorage of
             Nothing -> pure ()
             (Just storage) -> unless (any ((==storage) . proxmoxStorage) storages) $ throwError (StorageNotFound storage)
-        -- if isJust deployAgent && isJust vmDisplay then [SetVMDisplay vmName (fromJust vmDisplay)] else []
-        let agentStage = (if isJust deployAgent && isJust vmDisplay then [SetVMDisplay vmName (fromJust vmDisplay)] else [])
-        let cloneStage = agentStage ++ [ConfigureVM vmName vm] ++ map (AllocateDisk vmName) vmDisks ++ [CloneVM (ProxmoxVMCloneParams {proxmoxVMCloneVMID = templateID, proxmoxVMCloneStorage = fmap T.pack vmStorage, proxmoxVMCloneSnapname = Nothing, proxmoxVMCloneTarget = Just deployNodeName, proxmoxVMCloneNewID = fromMaybe (-1) vmID, proxmoxVMCloneName = (Just . T.pack) vmName, proxmoxVMCloneDescription=Nothing})]
+        let agentStage = [SetVMDisplay vmName (fromJust vmDisplay) | isJust deployAgent && isJust vmDisplay]
+        let cloneStage = [ AfterVMConfig vmName (MakeSnapshot vmName ProxmoxSnapshotCreate {snapshotCreateStateful=Just False, snapshotCreateDesc=Nothing, snapshotCreateName=(T.pack . fromJust) vmSnapshot}) | isJust vmSnapshot && maybe False matchSnapshotRequirements vmSnapshot ] ++ agentStage ++ [ConfigureVM vmName vm] ++ map (AllocateDisk vmName) vmDisks ++ [CloneVM (ProxmoxVMCloneParams {proxmoxVMCloneVMID = templateID, proxmoxVMCloneStorage = fmap T.pack vmStorage, proxmoxVMCloneSnapname = Nothing, proxmoxVMCloneTarget = Just deployNodeName, proxmoxVMCloneNewID = fromMaybe (-1) vmID, proxmoxVMCloneName = (Just . T.pack) vmName, proxmoxVMCloneDescription=Nothing})]
         case getVMID vmName data' deployConfig of
           Nothing -> helper ts (cloneStage ++ (AssignVMID vmName:acc))
           (Just vmID') -> do

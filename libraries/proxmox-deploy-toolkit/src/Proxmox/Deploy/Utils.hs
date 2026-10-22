@@ -12,11 +12,19 @@ GNU General Public License for more details.
 
 You should have received a copy of the GNU General Public License
 along with this program; if not, see <http://www.gnu.org/licenses>. -}
-module Utils where
+module Proxmox.Deploy.Utils where
 
 import           Control.Monad.IO.Class
 import           Data.Char
 import           Data.Time.Clock.POSIX
+
+matchSnapshotRequirements :: String -> Bool
+matchSnapshotRequirements "" = False
+matchSnapshotRequirements s | length s > 30 = False
+                            | length s < 3 = False
+                            | otherwise = case s of
+  ('_':_) -> False
+  (fC:otherSyms) -> fC `elem` ['a'..'z'] ++ ['A'..'Z'] && all (`elem` ['a'..'z'] ++ ['A'..'Z'] ++ ['0'..'9'] ++ ['_']) otherSyms
 
 transliterateCharacter :: Char -> String
 transliterateCharacter 'а' = "a"

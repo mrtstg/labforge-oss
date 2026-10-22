@@ -21,7 +21,7 @@ module Proxmox.Deploy.VM
 
 import           Proxmox.Deploy.Models.Config.Template
 import           Proxmox.Deploy.Models.Config.VM       (ConfigVM (..))
-import           Utils                                 (returnFirstDuplicate)
+import           Proxmox.Deploy.Utils                  (returnFirstDuplicate)
 
 type TemplateName = String
 type VMName = String
