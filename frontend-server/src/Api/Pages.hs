@@ -850,15 +850,20 @@ vncPage vmPort t = let
               <div .is-6.column>
                 <button .is-danger.button.is-fullwidth @click="deleteSnap(active_snap)"> Удалить
           <button @click="show_delete = false" .modal-close.is-large aria-label=close>
+      <div .field.has-addons>
+        <div .control>
+          <input .input type=text x-model:string="snapshotName" placeholder="Название снапота">
+        <div .control>
+          <button @click="createSnap" .button.is-info> Создать снапшот
+      <p .help.column.is-half> Только латинские буквы (A-Z, a-z), цифры (0-9) и нижнее подчеркивание (_). Первый символ - буква. Можно оставить пустым.
       <template x-if="snaps == null">
         <p> Загружается список снапшотов
       <template x-if="snaps">
-        <table .table>
+        <table .table.is-striped.is-hoverable>
           <thead>
             <tr>
               <th> Снапшот
               <th>
-                <button @click="createSnap" .button> Создать снапшот
               <th>
                 <button @click="init" .button> Обновить
           <tbody>
@@ -888,6 +893,7 @@ vncPage vmPort t = let
   document.addEventListener('alpine:init', () => {
     Alpine.data("snapshotForm", (vmPort) => ({
       snaps: null,
+      snapshotName: "",
       show_delete: false,
       show_rollback: false,
       active_snap: '',
@@ -915,11 +921,19 @@ vncPage vmPort t = let
         })
       },
       createSnap() {
-        fetch("/api/deployment/vm/" + vmPort + "/snapshot").then(r => {
-          unwrapError(r, () => { r.json().then(_ => this.addNotification("Запрос на создание снапшота отправлен. Ожидайте выполнения в течение 30 секунд."))}, (e) => this.addNotification(e))
-        }).catch(err => {
-          console.log(err);
-        })
+        if (this.snapshotName.length == 0) {
+          fetch("/api/deployment/vm/" + vmPort + "/snapshot").then(r => {
+            unwrapError(r, () => { r.json().then(_ => this.addNotification("Запрос на создание снапшота отправлен. Ожидайте выполнения в течение 30 секунд."))}, (e) => this.addNotification(e))
+          }).catch(err => {
+            console.log(err);
+          })
+        } else {
+          fetch("/api/deployment/vm/" + vmPort + "/snapshot?name=" + encodeURIComponent(this.snapshotName)).then(r => {
+            unwrapError(r, () => { r.json().then(_ => this.addNotification("Запрос на создание снапшота отправлен. Ожидайте выполнения в течение 30 секунд."))}, (e) => this.addNotification(e))
+          }).catch(err => {
+            console.log(err);
+          })
+        }
       }
     }))
   })
