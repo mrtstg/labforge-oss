@@ -28,6 +28,7 @@ module Proxmox.Deploy.Models.Transaction
   , TransactionCommand(..)
   , defaultInMemoryState
   , isVMConfigAction
+  , isAfterVMConfigAction
   ) where
 
 import           Control.Concurrent.STM
@@ -109,6 +110,10 @@ data TransactionAction
   | AfterVMConfig String TransactionAction
   deriving (Show, Eq)
 
+isAfterVMConfigAction :: TransactionAction -> Bool
+isAfterVMConfigAction (AfterVMConfig {}) = True
+isAfterVMConfigAction _                  = False
+
 -- function that returns True is action changes PVE config of VM
 isVMConfigAction :: String -> TransactionAction -> Bool
 isVMConfigAction vmName (CloneVM ProxmoxVMCloneParams {proxmoxVMCloneName=cloneName}) = Just (T.pack vmName) == cloneName
@@ -120,7 +125,7 @@ isVMConfigAction vmName (AttachNetwork targetName _) = vmName == targetName
 isVMConfigAction vmName (TransactionDelayAfter _ action) = isVMConfigAction vmName action
 isVMConfigAction vmName (DetachNetwork targetName _) = vmName == targetName
 isVMConfigAction vmName (AllocateDisk targetName _) = vmName == targetName
-isVMConfigAction vmName (AfterVMConfig _ action) = isVMConfigAction vmName action
+isVMConfigAction _ (AfterVMConfig _ _) = False -- meaning of stage is skipping config, not store it or sort it around
 isVMConfigAction _ (DeploySDNNetwork _) = False
 isVMConfigAction _ (DestroySDNNetwork _) = False
 isVMConfigAction _ (UnassignVMID _) = False

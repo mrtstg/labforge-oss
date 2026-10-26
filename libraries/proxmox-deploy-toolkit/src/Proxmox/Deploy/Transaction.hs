@@ -229,7 +229,8 @@ executeTransactionAction act@(AfterVMConfig vmName action) = do
   oldState@(TransactionState { .. }) <- get
   if any (isVMConfigAction vmName) transactionActions then do
     $(logInfo) "Moving AfterVMConfig action next"
-    put (oldState { transactionActions = head transactionActions:act:tail transactionActions })
+    let headActions = L.takeWhile (not . isVMConfigAction vmName) transactionActions
+    put (oldState { transactionActions = headActions ++ (transactionActions !! max 0 (length headActions)):act:drop (length headActions + 1) transactionActions })
   else executeTransactionAction action
 executeTransactionAction (AssignVMID vmName) = do
   (TransactionState { .. }) <- get
