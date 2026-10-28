@@ -43,6 +43,7 @@ import           Deployment.Client
 import qualified Deployment.Client                        as D
 import           Deployment.Models.Deployment
 import           Jobservice.Models
+import           Network.HTTP.Types
 import qualified Proxmox.Client                           as P
 import           Proxmox.Deploy.Models.Config
 import           Proxmox.Deploy.Models.Config.Deploy
@@ -58,7 +59,6 @@ import           Proxmox.Models
 import           Proxmox.Models.Snapshot
 import           Proxmox.Models.Storage
 import           Proxmox.Schema
-import           Network.HTTP.Types.Status (status404)
 import           Servant.Client
 import           Service.Environment
 import           Utils.Time
@@ -130,10 +130,11 @@ sendLogRequest deploymentId cfg loc src lvl msg = appTIO f cfg where
     let str = (T.strip . T.pack . BS.unpack . fromLogStr) $ defaultLogStr loc src lvl msg
     if T.null str then pure () else do
       $(logInfo) str -- TODO: change method depending on level of log
-      logTime <- getUnixIntTime >>= \x -> liftIO $ formatUnixTimeLocal x
+      logTimeMS <- getUnixIntTimeMs
+      logTime <- liftIO $ formatUnixTimeLocal (logTimeMS `div` 1000)
       deploymentEnv <- asks $ getEnvFor DeploymentService
       _ <- withTokenVariable $ \token -> do
-        defaultRetryClientC deploymentEnv $ D.postInstanceLog deploymentId ("[" <> T.pack logTime <> "] " <> str) (BearerWrapper token)
+        defaultRetryClientC deploymentEnv $ D.postInstanceLog deploymentId (DeploymentLogRequest { logReqMessage="[" <> T.pack logTime <> "] " <> str, logReqTS = logTimeMS }) (BearerWrapper token)
       pure ()
 
 setDeploymentInstanceStatus :: JobserviceMessageMeta -> DeploymentStatus -> AppT (Either String ())

@@ -1092,17 +1092,17 @@ vmPortAccessCheck vmPort (BearerWrapper token) = do
       hasAccess <- isUserAccessedVMPort tokenGroups tokenRealmRoles uid vmPort
       if not hasAccess then sendJSONError err403 (JSONError "" "" Null) else pure ()
 
-postInstanceLog :: Text -> Text -> BearerWrapper -> AppT ()
-postInstanceLog instanceId logLine (BearerWrapper token) = do
+postInstanceLog :: Text -> DeploymentLogRequest-> BearerWrapper -> AppT ()
+postInstanceLog instanceId (DeploymentLogRequest { .. }) (BearerWrapper token) = do
   t <- requireToken token
+  when (logReqTS < 5_000_000_000) $ sendJSONError err400 (JSONError "badRequest" "Potentially non-unix ms timestamp" Null)
   instance' <- runDB $ get (DeploymentInstanceDataKey instanceId)
   case instance' of
     Nothing -> sendJSONError err404 (JSONError "deploymentNotFound" "Deployment not found" Null)
     (Just (DeploymentInstanceData { .. })) -> do
       isOwner <- isDeploymentTemplateOwner t deploymentInstanceDataParent
       if not isOwner then sendJSONError err403 (JSONError "notOwner" "You do not own this instance!" Null) else do
-        ts <- getUnixIntTime
-        _ <- runDB $ insertUnique_ (DeploymentInstanceLog {deploymentInstanceLogTs=ts, deploymentInstanceLogOf=DeploymentInstanceDataKey instanceId, deploymentInstanceLogContent=logLine})
+        _ <- runDB $ insertUnique_ (DeploymentInstanceLog {deploymentInstanceLogTs=logReqTS, deploymentInstanceLogOf=DeploymentInstanceDataKey instanceId, deploymentInstanceLogContent=logReqMessage})
         pure ()
 
 getVMPortSnapshots :: Text -> AppT (DeploymentSnapshotPolicy, Entity DeploymentInstanceData, [ProxmoxSnapshot], ConfigVM)

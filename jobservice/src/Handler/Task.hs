@@ -27,7 +27,9 @@ import           Api.Retry
 import           Config
 import           Control.Concurrent           (threadDelay)
 import           Control.Concurrent.STM
-import           Control.Exception            (SomeException, catch, displayException, fromException, throwIO, toException)
+import           Control.Exception            (SomeException, catch,
+                                               displayException, fromException,
+                                               throwIO, toException)
 import           Control.Monad.IO.Class
 import           Control.Monad.Logger
 import           Control.Monad.Reader
@@ -38,7 +40,9 @@ import           Data.Text                    (Text, pack)
 import qualified Data.Text                    as T
 import           Data.Word                    (Word64)
 import qualified Deployment.Client            as D
-import           Deployment.Models.Deployment (DeploymentStatus(..), DeploymentInstance(instanceState))
+import           Deployment.Models.Deployment (DeploymentInstance (instanceState),
+                                               DeploymentLogRequest (..),
+                                               DeploymentStatus (..))
 import           GHC.Clock                    (getMonotonicTimeNSec)
 import           Handler.AllocateNode
 import           Handler.Checks               (jobserviceRunChecks)
@@ -56,6 +60,7 @@ import           Pool                         (withDeploymentSlot)
 import           RabbitMQ
 import           Servant.Client
 import           Task
+import           Utils.Time
 
 -- API failures during admission or finalization require redelivery, not ack.
 requireResponse :: Show e => Either String (Either e a) -> AppT a
@@ -114,7 +119,7 @@ withDeploymentLock meta action = do
   liftIO $ withLeaseUsing (cleanupIO cfg) (redisConnection cfg) key 600 $ \owns ->
     appTIO action cfg `catch` \(e :: SomeException) -> do
       case fromException e :: Maybe TaskDeferred of
-        Just _ -> pure ()
+        Just _  -> pure ()
         Nothing -> failOwned owns
       throwIO e
 
@@ -153,7 +158,8 @@ reportFailure :: Maybe JobserviceMessageMeta -> Text -> AppT ()
 reportFailure meta reason = forM_ meta $ \JobserviceMessageMeta { deploymentId = dId } -> do
   api <- asks deploymentEnv
   -- A destroyed/nonexistent instance has no log endpoint left to report to.
-  result <- withTokenVariable $ \token -> defaultRetryClientC api $ D.postInstanceLog dId reason (BearerWrapper token)
+  reqLogTS <- getUnixIntTimeMs
+  result <- withTokenVariable $ \token -> defaultRetryClientC api $ D.postInstanceLog dId (DeploymentLogRequest reason reqLogTS) (BearerWrapper token)
   case result of
     Right (Left (FailureResponse _ response)) | responseStatusCode response == status404 -> pure ()
     _ -> void $ requireResponse result
@@ -236,10 +242,10 @@ processDeliveryWithBudget cfg active worker (admitted, msg, env) = appTIO proces
         let seconds = (end - admitted) `div` 1_000_000_000
         let text = label <> " outcome=" <> pack (show outcome) <> " elapsed=" <> pack (show seconds) <> "s"
         case outcome of
-          Completed -> $(logInfo) text
-          Cancelled -> $(logWarn) text
+          Completed  -> $(logInfo) text
+          Cancelled  -> $(logWarn) text
           Deferred _ -> $(logDebug) text
-          _ -> $(logError) text
+          _          -> $(logError) text
         case outcome of
           Deferred _ -> pure ()
-          _ -> liftIO $ ackEnv env) cfg
+          _          -> liftIO $ ackEnv env) cfg

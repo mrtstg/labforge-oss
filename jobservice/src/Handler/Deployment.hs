@@ -26,8 +26,8 @@ import           Api.Retry
 import           Auth.Client
 import qualified Cluster.Client                           as C
 import           Cluster.Models.Node
-import           Control.Exception (throwIO)
 import           Config
+import           Control.Exception                        (throwIO)
 import           Control.Monad.Except
 import           Control.Monad.Logger
 import           Control.Monad.Reader
@@ -42,6 +42,7 @@ import           Handler.Utils
 import qualified Jobservice.Client                        as J
 import           Jobservice.Models
 import           Network.AMQP
+import           Network.HTTP.Types.Status                (status404)
 import qualified Proxmox.Client                           as P
 import           Proxmox.Deploy.Models.Config
 import           Proxmox.Deploy.Models.Config.Deploy
@@ -58,7 +59,6 @@ import           Proxmox.Models.Network
 import           Proxmox.Models.Snapshot
 import           Proxmox.Models.Storage
 import           Proxmox.Schema
-import           Network.HTTP.Types.Status (status404)
 import           Servant.Client
 import           Service.Environment
 import           Utils.Time
@@ -103,7 +103,8 @@ generateAndDeployTransaction target taskMeta@(JobserviceMessageMeta { deployment
         (Left e) -> do
           $(logError) $ "Failed to get PVE data: " <> (T.pack . show) e
           _ <- withTokenVariable $ \token -> do
-            defaultRetryClientC deploymentEnv $ D.postInstanceLog deploymentKey ("Не удалось получить данные от Proxmox: " <> (T.pack . show) e) (BearerWrapper token)
+            logReqTS <- getUnixIntTimeMs
+            defaultRetryClientC deploymentEnv $ D.postInstanceLog deploymentKey (DeploymentLogRequest ("Не удалось получить данные от Proxmox: " <> (T.pack . show) e) logReqTS) (BearerWrapper token)
           _ <- setDeploymentInstanceStatus taskMeta Failed
           pure False
         (Right (a, b, c, d, e)) -> do
@@ -113,7 +114,8 @@ generateAndDeployTransaction target taskMeta@(JobserviceMessageMeta { deployment
               let errorText = "Failed to plan transaction: " <> (T.pack . show) e
               $(logError) errorText
               _ <- withTokenVariable $ \token -> do
-                defaultRetryClientC deploymentEnv $ D.postInstanceLog deploymentKey errorText (BearerWrapper token)
+                logReqTS <- getUnixIntTimeMs
+                defaultRetryClientC deploymentEnv $ D.postInstanceLog deploymentKey (DeploymentLogRequest errorText logReqTS) (BearerWrapper token)
               _ <- setDeploymentInstanceStatus taskMeta Failed
               pure False
             (Right actions) -> do
@@ -125,7 +127,8 @@ generateAndDeployTransaction target taskMeta@(JobserviceMessageMeta { deployment
                   let errorText = "Failed to run transaction: " <> (T.pack . show) e
                   $(logError) errorText
                   _ <- withTokenVariable $ \token -> do
-                    defaultRetryClientC deploymentEnv $ D.postInstanceLog deploymentKey errorText (BearerWrapper token)
+                    logReqTS <- getUnixIntTimeMs
+                    defaultRetryClientC deploymentEnv $ D.postInstanceLog deploymentKey (DeploymentLogRequest errorText logReqTS) (BearerWrapper token)
                   _ <- setDeploymentInstanceStatus taskMeta Failed
                   pure False
                 (Right _) -> do
