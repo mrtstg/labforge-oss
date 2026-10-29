@@ -15,6 +15,15 @@ common:
     kvstore:
       store: inmemory
 
+ingester:
+  chunk_idle_period: 1h
+  max_chunk_age: 2h
+  chunk_target_size: 1572864
+  chunk_retain_period: 30s
+  wal:
+    enabled: true
+    dir: /loki/wal
+
 schema_config:
   configs:
     - from: 2020-10-24
@@ -27,9 +36,27 @@ schema_config:
 
 limits_config:
   retention_period: 168h
+  allow_structured_metadata: true
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+  creation_grace_period: 10m
+  unordered_writes: true
 
-#ruler:
-#  alertmanager_url: http://localhost:9093
+  max_line_size: 256000
+  max_streams_per_user: 10000
+
+compactor:
+  working_directory: /loki/compactor
+  compaction_interval: 10m
+  retention_enabled: true
+  retention_delete_delay: 2h
+  retention_delete_worker_count: 150
+  delete_request_store: filesystem
+
+storage_config:
+  tsdb_shipper:
+    active_index_directory: /loki/tsdb-index
+    cache_location: /loki/tsdb-cache
 
 analytics:
   reporting_enabled: false
