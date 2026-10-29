@@ -113,6 +113,7 @@ type PagesAPI = AuthHeader' :> QueryParam "page" Int :> Get '[HTML] Html
   :<|> "tasks" :> Capture "taskId" Text :> "cancel" :> AuthHeader' :> Get '[HTML] Html
   :<|> "tasks" :> "group" :> Capture "groupId" Text :> "cancel" :> AuthHeader' :> Get '[HTML] Html
   :<|> "image" :> Capture "imageId" Int :> "edit" :> AuthHeader' :> Get '[HTML] Html
+  :<|> "deployment" :> Capture "deploymentId" Int :> AuthHeader' :> Get '[HTML] Html
 
 encodeQ = T.decodeUtf8 . urlEncode True . T.encodeUtf8
 
@@ -159,6 +160,7 @@ pagesServer = indexPage
   :<|> deleteTaskPage
   :<|> deleteTaskGroup
   :<|> imageEditPage
+  :<|> openDeploymentPage
 
 deleteTaskGroup :: Text -> Maybe BearerWrapper -> AppT Html
 deleteTaskGroup groupId t = do
@@ -229,7 +231,7 @@ tasksPage pageN t = do
               <td>
                 $case jobserviceTaskMeta
                   $of (Just (JobserviceMessageMeta { .. }))
-                    <a href=/deployment/#{templateId}/instances> #{checkTemplate jobserviceTaskMeta}
+                    <a href=/deployment/#{templateId}> #{checkTemplate jobserviceTaskMeta}
                   $of _anyOther
                     -
               <td>
@@ -257,6 +259,14 @@ tasksPage pageN t = do
             <a .pagination-link href=/tasks?page=#{preEscapedToHtml $ page + 1}> #{page + 1}
 |]
 
+openDeploymentPage :: Int -> Maybe BearerWrapper -> AppT Html
+openDeploymentPage did t = do
+  _ <- requireToken' t
+  let ~(Just userToken) = t
+  env <- asks $ getEnvFor DeploymentService
+  (DeploymentTemplate { templateTitle = templateTitle }) <- globalDecoder' $ defaultRetryClientC env (C.getDeploymentTemplate did userToken)
+  tempRedirectTo ("/deployment/my?q=" <> (T.unpack . encodeQ) templateTitle)
+
 deploymentInstancesPage :: Int -> Maybe Int -> Maybe Int -> Maybe Text -> Maybe Text -> Maybe BearerWrapper -> AppT Html
 deploymentInstancesPage did pageN refreshFlag groupFlag q t = do
   token <- requireToken' t
@@ -276,6 +286,14 @@ deploymentInstancesPage did pageN refreshFlag groupFlag q t = do
   let totallyEmpty = page == 1 && total == 0
   let group = fromMaybe "" groupFlag
   let searchForm = [shamlet|
+<nav .breadcrumb aria-label="breadcrumbs">
+  <ul>
+    <li><a href="/deployment/my"> Мои развертывания </a></li>
+      $case instances
+        $of []
+          <li><a href="/deployment/#{did}"> Вернуться к стенду </a></li>
+        $of _
+          <li><a href="/deployment/#{did}"> #{briefDeploymentTitle (head instances)} </a></li>
 <form action="">
   <div .is-flex.is-flex-direction-row>
     <input .input.is-info.is-medium type="text" placeholder="Поиск" name="q" value="#{fromMaybe "" q}">
