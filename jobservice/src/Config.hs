@@ -24,23 +24,23 @@ module Config
   , positiveSetting
   ) where
 
-import           Data.Word (Word64)
-import           Control.Concurrent.STM (TVar)
-import           Task (CleanupBudget)
 import           Api.Keycloak.Token
+import           Control.Concurrent.STM (TVar)
 import           Control.Monad.Except   (MonadError)
 import           Control.Monad.IO.Class
 import           Control.Monad.Logger
 import           Control.Monad.Reader
 import           Data.ByteString.Char8  (unpack)
 import           Data.Text              (Text)
+import           Data.Word              (Word64)
 import           Database.Redis
 import qualified Network.AMQP           as R
 import           Redis.Common
 import           Servant
 import           Servant.Client
 import           Service.Environment
-import           Text.Read (readMaybe)
+import           Task                   (CleanupBudget)
+import           Text.Read              (readMaybe)
 
 type LogFunction = Loc -> LogSource -> LogLevel -> LogStr -> IO ()
 
@@ -59,18 +59,19 @@ instance MonadLogger AppT where
     liftIO $ f loc src level (toLogStr msg)
 
 data Config = Config
-  { logFunction        :: !LogFunction
-  , serviceCredentials :: !(Text, Text)
-  , authToken          :: !(TokenVariable Text)
-  , authEnv            :: !ClientEnv
-  , authFunctions      :: TokenVariableFunctions Text
-  , redisConnection    :: !Connection
-  , deploymentEnv      :: !ClientEnv
-  , jobserviceApiEnv   :: !ClientEnv
-  , clusterEnv         :: !ClientEnv
-  , deploySDNZone      :: !Text
-  , rabbitConnection   :: !R.Connection
-  , maxDeployments     :: !Int
+  { logFunction          :: !LogFunction
+  , serviceCredentials   :: !(Text, Text)
+  , authToken            :: !(TokenVariable Text)
+  , authEnv              :: !ClientEnv
+  , authFunctions        :: TokenVariableFunctions Text
+  , redisConnection      :: !Connection
+  , deploymentEnv        :: !ClientEnv
+  , jobserviceApiEnv     :: !ClientEnv
+  , clusterEnv           :: !ClientEnv
+  , lokiEnv              :: !ClientEnv
+  , deploySDNZone        :: !Text
+  , rabbitConnection     :: !R.Connection
+  , maxDeployments       :: !Int
   , taskExecutionTimeout :: !Int
   , taskCleanupBudget    :: !(Maybe CleanupBudget)
   , taskStartedAt        :: !(Maybe (TVar (Maybe Word64)))
@@ -83,6 +84,7 @@ instance ServiceEnvironment Config where
   getEnvFor DeploymentService = asks deploymentEnv
   getEnvFor JobserviceAPI     = asks jobserviceApiEnv
   getEnvFor ClusterManager    = asks clusterEnv
+  getEnvFor Loki              = asks lokiEnv
   getEnvFor _                 = error "Undefined environment"
 
 instance RedisConnection Config where

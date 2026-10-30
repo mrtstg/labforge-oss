@@ -17,17 +17,27 @@ module Utils.Time
   , getUnixIntTimeMs
   , formatUnixTime
   , formatUnixTimeLocal
+  , getUnixIntTimeNano
   ) where
 
 import           Control.Monad.IO.Class
 import           Data.Functor           ((<&>))
+import           Data.Int
 import           Data.Time
 import           Data.Time.Clock.POSIX
+import           Data.Time.Clock.System
 import           Data.Time.Format       (defaultTimeLocale, formatTime)
 
 defaultFormatTimeString = "%Y-%m-%d %H:%M:%S"
 
 defaultFormatTZTimeString = "%Y-%m-%d %H:%M:%S %Z"
+
+getUnixIntTimeNano :: (MonadIO m) => m Int64
+getUnixIntTimeNano = liftIO $ do
+  systemTime <- getSystemTime
+  let sec = systemSeconds systemTime
+      nsec = systemNanoseconds systemTime
+  return $ sec * 10^9 + fromIntegral nsec
 
 getUnixIntTimeMs :: (MonadIO m) => m Int
 getUnixIntTimeMs = liftIO getPOSIXTime <&> (floor . (* 1000))

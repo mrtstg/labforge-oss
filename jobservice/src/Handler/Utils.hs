@@ -12,9 +12,10 @@ GNU General Public License for more details.
 
 You should have received a copy of the GNU General Public License
 along with this program; if not, see <http://www.gnu.org/licenses>. -}
-{-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE RecordWildCards   #-}
-{-# LANGUAGE TemplateHaskell   #-}
+{-# LANGUAGE OverloadedStrings   #-}
+{-# LANGUAGE RecordWildCards     #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TemplateHaskell     #-}
 module Handler.Utils
   ( setDeploymentInstanceStatus
   , unpackError
@@ -22,6 +23,7 @@ module Handler.Utils
   , deployTransaction
   , processMask
   , createMaskFunction
+  , sendLogMessage
   ) where
 
 import           Api.BaseUrl
@@ -43,6 +45,8 @@ import           Deployment.Client
 import qualified Deployment.Client                        as D
 import           Deployment.Models.Deployment
 import           Jobservice.Models
+import           Loki.Client
+import           Loki.Models.Log
 import           Network.HTTP.Types
 import qualified Proxmox.Client                           as P
 import           Proxmox.Deploy.Models.Config
@@ -59,6 +63,7 @@ import           Proxmox.Models
 import           Proxmox.Models.Snapshot
 import           Proxmox.Models.Storage
 import           Proxmox.Schema
+import           Servant                                  (NoContent (NoContent))
 import           Servant.Client
 import           Service.Environment
 import           Utils.Time
@@ -123,19 +128,31 @@ deployTransaction stages deploymentKey deployConfig@(DeployConfig { deployParame
                 (Right r) -> do
                   pure (Just r)
 
+sendLogMessage :: LokiLogLevel -> Text -> Text -> AppT ()
+sendLogMessage logLevel deploymentId logMsg = do
+  logTimeNano <- getUnixIntTimeNano
+  lokiEnv <- asks $ getEnvFor Loki
+  let streamMap :: M.Map Text Text = M.fromList [("job", "deployment-log"), ("service_name", "jobservice")]
+  let logValues :: M.Map Text Text = M.fromList [("level", (T.pack . show) logLevel), ("deployment_id", deploymentId)]
+  logRes <- defaultRetryClientC lokiEnv $ sendLokiLogStream [LokiLogStream streamMap [LokiLogRecord logTimeNano logMsg (Just logValues)]]
+  case logRes of
+    Right NoContent -> pure ()
+    Left e -> $(logError) $ "Loki send log error: " <> (T.pack . show) e
+
 sendLogRequest :: Text -> Config -> Loc -> LogSource -> LogLevel -> LogStr -> IO ()
 sendLogRequest deploymentId cfg loc src lvl msg = appTIO f cfg where
+  level = case lvl of
+    LevelInfo    -> Info
+    LevelWarn    -> Warn
+    LevelDebug   -> Debug
+    LevelError   -> Error
+    LevelOther _ -> Info
   f :: AppT ()
   f = do
-    let str = (T.strip . T.pack . BS.unpack . fromLogStr) $ defaultLogStr loc src lvl msg
-    if T.null str then pure () else do
-      $(logInfo) str -- TODO: change method depending on level of log
-      logTimeMS <- getUnixIntTimeMs
-      logTime <- liftIO $ formatUnixTimeLocal (logTimeMS `div` 1000)
-      deploymentEnv <- asks $ getEnvFor DeploymentService
-      _ <- withTokenVariable $ \token -> do
-        defaultRetryClientC deploymentEnv $ D.postInstanceLog deploymentId (DeploymentLogRequest { logReqMessage="[" <> T.pack logTime <> "] " <> str, logReqTS = logTimeMS }) (BearerWrapper token)
-      pure ()
+    let logMsg = T.pack . BS.unpack $ fromLogStr msg
+    if T.null logMsg then pure () else do
+      liftIO $ defaultLogF loc src lvl msg
+      sendLogMessage level deploymentId logMsg
 
 setDeploymentInstanceStatus :: JobserviceMessageMeta -> DeploymentStatus -> AppT (Either String ())
 setDeploymentInstanceStatus (JobserviceMessageMeta { deploymentId = dId, Jobservice.Models.templateId = tId, .. }) status = do

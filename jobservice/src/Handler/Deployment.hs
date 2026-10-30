@@ -41,6 +41,7 @@ import           Deployment.Models.Deployment
 import           Handler.Utils
 import qualified Jobservice.Client                        as J
 import           Jobservice.Models
+import qualified Loki.Models.Log                          as Loki
 import           Network.AMQP
 import           Network.HTTP.Types.Status                (status404)
 import qualified Proxmox.Client                           as P
@@ -102,9 +103,7 @@ generateAndDeployTransaction target taskMeta@(JobserviceMessageMeta { deployment
       case v of
         (Left e) -> do
           $(logError) $ "Failed to get PVE data: " <> (T.pack . show) e
-          _ <- withTokenVariable $ \token -> do
-            logReqTS <- getUnixIntTimeMs
-            defaultRetryClientC deploymentEnv $ D.postInstanceLog deploymentKey (DeploymentLogRequest ("Не удалось получить данные от Proxmox: " <> (T.pack . show) e) logReqTS) (BearerWrapper token)
+          sendLogMessage Loki.Error deploymentKey ("Не удалось получить данные от Proxmox: " <> (T.pack . show) e)
           _ <- setDeploymentInstanceStatus taskMeta Failed
           pure False
         (Right (a, b, c, d, e)) -> do
@@ -113,9 +112,7 @@ generateAndDeployTransaction target taskMeta@(JobserviceMessageMeta { deployment
             (Left e) -> do
               let errorText = "Failed to plan transaction: " <> (T.pack . show) e
               $(logError) errorText
-              _ <- withTokenVariable $ \token -> do
-                logReqTS <- getUnixIntTimeMs
-                defaultRetryClientC deploymentEnv $ D.postInstanceLog deploymentKey (DeploymentLogRequest errorText logReqTS) (BearerWrapper token)
+              sendLogMessage Loki.Error deploymentKey errorText
               _ <- setDeploymentInstanceStatus taskMeta Failed
               pure False
             (Right actions) -> do
@@ -126,9 +123,7 @@ generateAndDeployTransaction target taskMeta@(JobserviceMessageMeta { deployment
                 (Left e) -> do
                   let errorText = "Failed to run transaction: " <> (T.pack . show) e
                   $(logError) errorText
-                  _ <- withTokenVariable $ \token -> do
-                    logReqTS <- getUnixIntTimeMs
-                    defaultRetryClientC deploymentEnv $ D.postInstanceLog deploymentKey (DeploymentLogRequest errorText logReqTS) (BearerWrapper token)
+                  sendLogMessage Loki.Error deploymentKey errorText
                   _ <- setDeploymentInstanceStatus taskMeta Failed
                   pure False
                 (Right _) -> do

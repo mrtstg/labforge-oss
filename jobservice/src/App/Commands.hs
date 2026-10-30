@@ -26,13 +26,14 @@ import           App.Types
 import           Auth.Token
 import           Config
 import           Control.Concurrent.STM
-import           Control.Exception      (SomeException, catch, displayException, finally, throwIO)
+import           Control.Exception      (SomeException, catch, displayException,
+                                         finally, throwIO)
 import           Control.Monad          (void, when)
 import           Control.Monad.IO.Class
 import           Control.Monad.Logger
 import           Data.Functor           ((<&>))
 import           Data.Maybe
-import           Data.Text              (pack)
+import           Data.Text              (Text, pack)
 import           GHC.Clock              (getMonotonicTimeNSec)
 import           Handler.Task           (processDelivery)
 import           Network.AMQP
@@ -44,7 +45,7 @@ import           Service.Config
 import           Service.Environment
 import           System.Environment     (lookupEnv)
 import           System.Exit
-import           Task                   (WorkerFatal(..), withinCleanupBudget)
+import           Task                   (WorkerFatal (..), withinCleanupBudget)
 
 setting :: String -> Int -> Int -> IO Int
 setting name fallback upper = do
@@ -73,6 +74,7 @@ runServer AppOpts { debugOn=debug } = do
   (depUrl, depManager) <- runLoggingT (requireServiceEnv DeploymentService) logFunction
   (jobserviceUrl, jobserviceManager) <- runLoggingT (requireServiceEnv JobserviceAPI) logFunction
   (clusterUrl, clusterManager) <- runLoggingT (requireServiceEnv ClusterManager) logFunction
+  (lokiUrl, lokiManager) <- runLoggingT (requireServiceEnv Loki) logFunction
 
   threadsAmount <- setting "THREADS_AMOUNT" 4 65535
   concurrentDeployments <- setting "CONCURRENT_DEPLOYMENTS" 2 maxBound
@@ -108,6 +110,7 @@ runServer AppOpts { debugOn=debug } = do
      , taskStartedAt = Nothing
      , retryExchange = "jobserviceRetryExchange"
      , retryDelayMs = retryDelay * 1000
+     , lokiEnv=mkClientEnv lokiManager lokiUrl
      }
    active <- newTVarIO 0
    tasks <- newTBQueueIO $ fromIntegral threadsAmount

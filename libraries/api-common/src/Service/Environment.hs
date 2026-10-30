@@ -13,7 +13,9 @@ data ServiceType =
   DeploymentService |
   KrokiProxy |
   JobserviceAPI |
-  Keycloak | KrokiServer deriving (Show, Eq, Enum)
+  Keycloak |
+  KrokiServer |
+  Loki deriving (Show, Eq, Enum)
 
 serviceTypeToPrefix :: ServiceType -> String
 serviceTypeToPrefix AuthService       = "AUTH"
@@ -23,6 +25,7 @@ serviceTypeToPrefix KrokiProxy        = "KROKI"
 serviceTypeToPrefix JobserviceAPI     = "JOBSERVICE"
 serviceTypeToPrefix Keycloak          = "KEYCLOAK"
 serviceTypeToPrefix KrokiServer       = "KROKI_SERVER"
+serviceTypeToPrefix Loki              = "LOKI"
 
 class ServiceEnvironment a where
   getEnvFor :: ServiceType -> a -> ClientEnv

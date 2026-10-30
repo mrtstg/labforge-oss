@@ -50,10 +50,11 @@ import           Handler.Deployment
 import           Handler.ImageUsage
 import           Handler.Power
 import           Handler.Snapshot
-import           Handler.Utils                (setDeploymentInstanceStatus)
+import           Handler.Utils
 import qualified Jobservice.Client            as J
 import           Jobservice.Models
 import           Lock
+import qualified Loki.Models.Log              as Loki
 import           Network.AMQP
 import           Network.HTTP.Types.Status    (status404)
 import           Pool                         (withDeploymentSlot)
@@ -156,13 +157,7 @@ dispatch active begin msg env (JobserviceTask _ meta task) = case (meta, task) o
 
 reportFailure :: Maybe JobserviceMessageMeta -> Text -> AppT ()
 reportFailure meta reason = forM_ meta $ \JobserviceMessageMeta { deploymentId = dId } -> do
-  api <- asks deploymentEnv
-  -- A destroyed/nonexistent instance has no log endpoint left to report to.
-  reqLogTS <- getUnixIntTimeMs
-  result <- withTokenVariable $ \token -> defaultRetryClientC api $ D.postInstanceLog dId (DeploymentLogRequest reason reqLogTS) (BearerWrapper token)
-  case result of
-    Right (Left (FailureResponse _ response)) | responseStatusCode response == status404 -> pure ()
-    _ -> void $ requireResponse result
+  sendLogMessage Loki.Error dId reason
 
 processDelivery :: Config -> TVar Int -> Int -> (Word64, Message, Envelope) -> IO ()
 processDelivery cfg active worker (admitted, incoming, env) = do

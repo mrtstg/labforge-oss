@@ -1155,6 +1155,7 @@ instancePage dID t Nothing = do
   d@(DeploymentInstance { instanceDeployConfig = unsafeConfig,.. }) <- globalDecoder' $ defaultRetryClientC deploymentEnv (C.getDeploymentInstance dID userToken)
   let instanceDeployConfig = fmap (\c@(DeployConfig { deployParameters = p, deployAgent = a }) -> c { deployParameters = p { deployToken = Nothing }, deployAgent = fmap (\agent -> agent { configAgentToken = "" }) a }) unsafeConfig
 
+  let hasGrafanaRole = any ("grafana" `T.isInfixOf`) tokenRealmRoles
   let showText = "open ? 'Закрыть' : 'Открыть'" :: String
   displayName <- if Just instanceUser == tokenUUID then pure Nothing else getUserName instanceUser
 
@@ -1205,6 +1206,9 @@ instancePage dID t Nothing = do
       <a .button.is-danger.is-outlined href=/instance/#{dID}/power?power=0> Выключить все
     <div .ml-2>
       <a .button.is-success.is-outlined href=/instance/#{dID}/power?power=1> Включить все
+    $if hasGrafanaRole
+      <div .ml-2>
+        <a .button.is-outlined.is-link target=_blank href=/grafana/d/deploymentLogs/logi-razvertyvanij?from=now-1h&to=now&timezone=browser&var-deployment=#{dID}> Логи
   <table .table.is-fullwidth>
     <thead>
       <tr>
@@ -1280,20 +1284,6 @@ instancePage dID t Nothing = do
           <pre>
             #{ LBS.unpack $ encodePretty instanceCriterions }
     $of Nothing
-  $if (not . null) instanceLogs
-    <div x-data="{ open: false }">
-      <div .is-flex.is-flex-direction-row>
-        <div .pr-5>
-          <h2 .subtitle.is-4> Логи развертывания
-            <i .pl-1>
-              (видны администратору)
-        <div>
-          <button .button @click="open = ! open" x-text=#{showText}>
-      <div x-show="open">
-        <ul>
-          $forall logString <- instanceLogs
-            $forall line <- T.splitOn "\n" logString
-              <li> #{line}
 |]
     _anyOther -> do
       (\v -> baseTemplate token Nothing (Just . T.unpack $ instanceTitle) v Nothing) [shamlet|

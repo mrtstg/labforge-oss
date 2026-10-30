@@ -1,5 +1,5 @@
 name:                api-common
-version:             0.1.9.36
+version:             0.1.9.39
 github:              "learnew2/api-common"
 license:             BSD-3-Clause
 author:              "Ilya Zamaratskikh"
@@ -34,6 +34,7 @@ dependencies:
 - servant-conduit == 0.15.1
 - deepseq == 1.4.8.0
 - jwt == 0.11.0
+- vector == 0.13.1.0
 - keycloak-api
 - proxmox-api
 - proxmox-deploy-toolkit
