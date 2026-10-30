@@ -23,14 +23,44 @@ module Templates.Components
   , unwrapErrorFunction
   , imageUsageModalForm
   , codemirrorField
+  , genericPaginationWidget
   ) where
 
+import           Api
 import           Api.Keycloak.Models.Group
 import           Data.Text                 (Text)
 import qualified Data.Text                 as T
 import           Jobservice.Models
 import           Text.Blaze.Html
 import           Text.Hamlet
+
+genericPaginationWidget :: PagedResponse a -> Int -> (Int -> Html) -> Html
+genericPaginationWidget r page pageF = let
+  prevPages = (reverse . take 5 . reverse) [1..page-1]
+  nextPages = countNextPages page r
+  in [shamlet|
+<nav .pagination.is-centered>
+  <ul .pagination-list>
+    $if page > 6
+      <li>
+        <a .pagination-link href=^{pageF 1}> 1
+      <li>
+        <span class="pagination-ellipsis">&hellip;</span>
+    $if page /= 1
+      $forall p <- prevPages
+        <li>
+          <a .pagination-link href=^{pageF p}> #{p}
+    <li>
+      <a .pagination-link.is-current> #{page}
+    $forall p <- (take 5 nextPages)
+      <li>
+        <a .pagination-link href=^{pageF p}> #{p}
+    $if length nextPages > 6
+      <li>
+        <span class="pagination-ellipsis">&hellip;</span>
+      <li>
+        <a .pagination-link href=^{pageF (last nextPages)}> #{last nextPages}
+|]
 
 unwrapErrorFunction :: Html
 unwrapErrorFunction = [shamlet|

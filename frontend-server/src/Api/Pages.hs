@@ -195,8 +195,8 @@ tasksPage pageN t = do
   let checkUser meta = maybe "" briefDisplayName $ M.lookup (maybe "" (fromMaybe "" . targetUserId) meta) tasksUsers
   let checkAuthor meta = maybe "" briefDisplayName $ M.lookup (maybe "" (fromMaybe "" . authorId) meta) tasksUsers
   let checkTemplate meta = maybe "-" templateTitle $ M.lookup (maybe 0 Jobservice.Models.templateId meta) deploymentMap
-  let hasNext = hasNextPages page r
   ts <- getUnixIntTime
+  let f p = [shamlet|/tasks?page=#{preEscapedToHtml p}|]
   (\v -> baseTemplate token Nothing (Just "Задачи") v (Just genericInstanceActionFormData)) [shamlet|
 <div .container>
   $if null tasks
@@ -247,16 +247,7 @@ tasksPage pageN t = do
                   $case jobserviceTaskGroup
                     $of (Just group)
                       <a href=/tasks/group/#{group}/cancel .button.is-outlined.is-danger> Удалить группу
-    <nav .pagination.is-centered>
-      <ul .pagination-list>
-        $if page /= 1
-          <li>
-            <a .pagination-link href=/tasks?page=#{preEscapedToHtml $ page - 1}> #{page - 1}
-        <li>
-          <a .pagination-link.is-current> #{page}
-        $if hasNext
-          <li>
-            <a .pagination-link href=/tasks?page=#{preEscapedToHtml $ page + 1}> #{page + 1}
+    ^{genericPaginationWidget r page f}
 |]
 
 openDeploymentPage :: Int -> Maybe BearerWrapper -> AppT Html
@@ -282,7 +273,6 @@ deploymentInstancesPage did pageN refreshFlag groupFlag q t = do
     globalDecoder' $ defaultRetryClientC authEnv (Auth.getAllGroups (BearerWrapper token'))
   let roleNames = map groupName allRoles
   userData <- gatherUsers (map briefDeploymentUser instances)
-  let hasNext = hasNextPages page r
   let totallyEmpty = page == 1 && total == 0
   let group = fromMaybe "" groupFlag
   let searchForm = [shamlet|
@@ -306,6 +296,7 @@ deploymentInstancesPage did pageN refreshFlag groupFlag q t = do
         $forall group <- roleNames
           <option value=#{group} :(groupFlag == Just group):selected> #{group}
 |]
+  let f p = [shamlet|/deployment/#{did}/instances?page=#{preEscapedToHtml p}&group=#{encodeText group}|]
   (\v -> baseTemplate token Nothing ((Just . T.unpack) $ if not . null $ instances then briefDeploymentTitle (head instances) <> ": стенды" else "Стенды") v (Just genericInstanceActionFormData)) [shamlet|
 <div .container>
   $if totallyEmpty
@@ -366,16 +357,7 @@ deploymentInstancesPage did pageN refreshFlag groupFlag q t = do
           <footer .card-footer>
             <a .card-footer-item href=/instance/#{briefDeploymentId}> Открыть
             <a .card-footer-item href=/instance/#{briefDeploymentId}/delete> Удалить
-    <nav .pagination.is-centered>
-      <ul .pagination-list>
-        $if page /= 1
-          <li>
-            <a .pagination-link href=/deployment/#{did}/instances?page=#{preEscapedToHtml $ page - 1}&group=#{encodeText group}> #{page - 1}&q=#{maybe "" encodeQ q}
-        <li>
-          <a .pagination-link.is-current> #{page}
-        $if hasNext
-          <li>
-            <a .pagination-link href=/deployment/#{did}/instances?page=#{preEscapedToHtml $ page + 1}&group=#{encodeText group}> #{page + 1}&q=#{maybe "" encodeQ q}
+    ^{genericPaginationWidget r page f}
 $if refresh
   <script>
     $if totallyEmpty
@@ -464,8 +446,8 @@ imagesPage pageN t = do
   jobserviceEnv <- asks $ getEnvFor JobserviceAPI
   usageData' <- mapM (\x -> (defaultRetryClientC jobserviceEnv . flip Jobservice.getImageUsage userToken . T.pack . configTemplateName) x >>= \x' -> pure $ fmap (configTemplateName x,) x') images
   let usageData = (M.fromList . map (fromRight undefined) . filter isRight) usageData'
-  let hasNext = hasNextPages page i
   let totallyEmpty = page == 1 && imagesTotal == 0
+  let f p = [shamlet|/image/my?page=#{preEscapedToHtml p}|]
   (\v -> baseTemplate token Nothing (Just "Образы") v Nothing) [shamlet|
 <div .container>
   $if canManage
@@ -509,16 +491,7 @@ imagesPage pageN t = do
               <a href=/image/#{configTemplateID}/edit> Редактировать
             <td>
               <a href=/image/#{configTemplateID}/delete> Удалить
-    <nav .pagination.is-centered>
-      <ul .pagination-list>
-        $if page /= 1
-          <li>
-            <a .pagination-link href=/image/my?page=#{preEscapedToHtml $ page - 1}> #{page - 1}
-        <li>
-          <a .pagination-link.is-current> #{page}
-        $if hasNext
-          <li>
-            <a .pagination-link href=/image/my?page=#{preEscapedToHtml $ page + 1}> #{page + 1}
+    ^{genericPaginationWidget i page f}
 |]
 
 createImagePage :: ConfigTemplate -> Maybe BearerWrapper -> AppT Html
@@ -981,7 +954,6 @@ deploymentListPage pageN q t = do
   d@(PagedResponse {responseTotal=totalDeployments, responseObjects=deployments}) <- globalDecoder' $ defaultRetryClientC env (C.getPagedDeploymentTemplates (Just page) q userToken)
   let foreignOwners = map templateOwner $ filter (\t -> (Just . templateOwner) t /= tokenUUID) deployments
   foreignOwnersMap <- gatherUsers foreignOwners
-  let hasNext = hasNextPages page d
   let totallyEmpty = page == 1 && totalDeployments == 0
 
   let searchForm = [shamlet|
@@ -990,6 +962,7 @@ deploymentListPage pageN q t = do
     <input .input.is-info.is-medium type="text" placeholder="Поиск" name="q" value="#{fromMaybe "" q}">
     <input .button.is-medium type=submit value=Поиск>
 |]
+  let f p = [shamlet|/deployment/my?page=#{preEscapedToHtml p}&q=#{maybe "" encodeQ q}|]
 
   let hiddenModal = [(":class", "hidden_show ? 'is-active' : ''")] :: [(String, String)]
   (\v -> baseTemplate token Nothing (Just "Развертывания") v (Just $ genericGroupActionFormData (if null allRoles then Nothing else (Just $ head allRoles)))) [shamlet|
@@ -1074,16 +1047,7 @@ deploymentListPage pageN q t = do
           <footer .card-footer>
             <a .card-footer-item href=/deployment/#{templateId}/instances> Стенды
             <a .card-footer-item href=/deployment/#{templateId}/edit> Редактировать
-    <nav .pagination.is-centered>
-      <ul .pagination-list>
-        $if page /= 1
-          <li>
-            <a .pagination-link href=/deployment/my?page=#{preEscapedToHtml $ page - 1}&q=#{maybe "" encodeQ q}> #{page - 1}
-        <li>
-          <a .pagination-link.is-current> #{page}
-        $if hasNext
-          <li>
-            <a .pagination-link href=/deployment/my?page=#{preEscapedToHtml $ page + 1}&q=#{maybe "" encodeQ q}> #{page + 1}
+    ^{genericPaginationWidget d page f}
 |]
 
 indexPage :: Maybe BearerWrapper -> Maybe Int -> AppT Html
@@ -1103,8 +1067,8 @@ indexPage t pageN = let
       deploymentEnv <- asks $ getEnvFor DeploymentService
       let ~(Just userToken) = t
       instanceResp@(PagedResponse {responseTotal=instanceTotal, responseObjects=instances}) <- globalDecoder' $ defaultRetryClientC deploymentEnv $ C.getMyTemplateInstances (Just page) userToken
-      let hasNext = hasNextPages page instanceResp
       let totallyEmpty = page == 1 && instanceTotal == 0
+      let f p = [shamlet|/?page=#{preEscapedToHtml p}|]
       (\v -> baseTemplate token Nothing (Just "Index") v Nothing) [shamlet|
 <div .container>
   $if totallyEmpty
@@ -1120,16 +1084,7 @@ indexPage t pageN = let
               #{ briefDeploymentTitle }
           <footer .card-footer>
             <a .card-footer-item href=/instance/#{briefDeploymentId}> Открыть
-    <nav .pagination.is-centered>
-      <ul .pagination-list>
-        $if page /= 1
-          <li>
-            <a .pagination-link href=/?page=#{preEscapedToHtml $ page - 1}> #{page - 1}
-        <li>
-          <a .pagination-link.is-current> #{page}
-        $if hasNext
-          <li>
-            <a .pagination-link href=/?page=#{preEscapedToHtml $ page + 1}> #{page + 1}
+    ^{genericPaginationWidget instanceResp page f}
 |]
 
 instanceSchemaPage :: Text -> Maybe BearerWrapper -> AppT Html

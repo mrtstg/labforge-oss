@@ -18,6 +18,12 @@ data PagedResponse t = PagedResponse
   , responseObjects  :: !t
   } deriving Show
 
+countNextPages :: Int -> PagedResponse a -> [Int]
+countNextPages page r@(PagedResponse {responseTotal=totalAmount, responsePageSize=pageSize }) =
+  if not $ hasNextPages page r then [] else
+    map (+page) [1..(totalAmount - page * pageSize) `ceilDivInt` pageSize] where
+      ceilDivInt x y = (x + y - 1) `div` y
+
 hasNextPages :: Int -> PagedResponse a -> Bool
 hasNextPages page (PagedResponse {responseTotal=totalAmount, responsePageSize=pageSize }) =
   totalAmount - page * pageSize > 0
