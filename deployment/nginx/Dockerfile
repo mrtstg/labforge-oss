@@ -10,11 +10,12 @@ COPY labforge-docs/mkdocs.yml labforge-docs/Makefile .
 COPY labforge-docs/docs /usr/src/app/docs
 RUN make build
 
-FROM nginx:stable-alpine3.20
+FROM nginx:1.31.8-trixie
 ARG ssl_dir=deployment/nginx/ssl
 ARG config_dir=deployment/nginx/conf.dev
+ARG nginx_file=deployment/nginx/nginx.conf
 RUN rm -rf /etc/nginx/conf.d/*
-COPY deployment/nginx/nginx.conf /etc/nginx/nginx.conf
+COPY $nginx_file /etc/nginx/nginx.conf
 COPY $ssl_dir /etc/nginx/ssl
 COPY $config_dir /etc/nginx/conf.d
 COPY --from=docbuilder /usr/src/app/site /etc/nginx/docs
