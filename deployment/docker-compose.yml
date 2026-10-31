@@ -13,7 +13,7 @@ services:
     image: postgres:15-alpine
     restart: unless-stopped
     hostname: postgres
-    container_name: keycloak-db
+    container_name: labforge-db
     environment:
       POSTGRES_USER: dbuser
       POSTGRES_PASSWORD: dbpass
