@@ -24,12 +24,15 @@ module Handler.Utils
   , processMask
   , createMaskFunction
   , sendLogMessage
+  , getNodeProxmoxState
   ) where
 
 import           Api.BaseUrl
 import           Api.Keycloak.Models
 import           Api.Keycloak.Token
 import           Api.Retry
+import           Cluster.Client
+import           Cluster.Models.Node
 import           Config
 import           Control.Monad.Except
 import           Control.Monad.Logger
@@ -89,17 +92,31 @@ unpackError (Left tokenError) handler          = handler tokenError
 unpackError (Right (Left clientError)) handler = handler . show $ clientError
 unpackError (Right (Right res)) _              = (pure . pure) res
 
+getNodeProxmoxState :: Text -> AppT (Either String ProxmoxState)
+getNodeProxmoxState nodeName = do
+  clusterEnv <- asks $ getEnvFor ClusterManager
+  clusterInfo' <- withTokenVariable $ \t -> defaultRetryClientC clusterEnv $ getNodeByName nodeName (BearerWrapper t)
+  case clusterInfo' of
+    (Left tokenE) -> pure (Left $ "Token error: " <> tokenE)
+    (Right (Left clientE)) -> pure (Left $ "Cluster manager error: " <> show clientE)
+    (Right (Right clusterInfo)) -> do
+      mgr <- liftIO $ createProxmoxManagerRaw (Just $ nodeApiToken clusterInfo) (nodeIgnoreSSL clusterInfo)
+      let url = T.unpack . nodeApiUrl $ clusterInfo
+      nodeUrl' <- liftIO $ tryParseUrl url
+      case nodeUrl' of
+        (Left _) -> pure (Left $ "Failed to parse node URL: " <> url)
+        (Right nodeUrl) -> do
+          (pure . pure) $ ProxmoxState nodeUrl mgr
+
 deployTransaction :: [TransactionStage] -> Text -> DeployConfig -> AppT (Maybe (TransactionData, TransactionState))
-deployTransaction stages deploymentKey deployConfig@(DeployConfig { deployParameters = DeployParams {deployUrl=deployUrl, deployNodeName=nodeName} }) = do
+deployTransaction stages deploymentKey deployConfig@(DeployConfig { deployParameters = DeployParams {deployNodeName=nodeName} }) = do
   cfg <- ask
-  parseRes <- liftIO $ tryParseUrl (T.unpack deployUrl)
-  case parseRes of
+  state' <- getNodeProxmoxState nodeName
+  case state' of
     (Left e) -> do
-      $(logError) $ "Failed to parse URL: " <> T.pack e
+      $(logError) $ T.pack e
       pure Nothing
-    (Right url) -> do
-      m <- liftIO $ createProxmoxManager deployConfig
-      let state = ProxmoxState url m
+    (Right state) -> do
       planState <- defaultInMemoryState Deploy state (sendLogRequest deploymentKey cfg) deployConfig
       v <- liftIO $ runProxmoxClient' state $ do
         a <- P.getBridgeNodeNetworks nodeName

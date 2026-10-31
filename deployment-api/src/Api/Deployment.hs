@@ -449,6 +449,7 @@ requestDeploymentVMID nodeName deploymentId (Just amount) (BearerWrapper token) 
   case d of
     Nothing                                -> sendJSONError err404 (JSONError "notFound" "Instance not found" Null)
     (Just _) -> do
+      -- TODO: here we need clusterInfo fully, so i did not replaced this code
       clusterEnv <- asks $ getEnvFor ClusterManager
       clusterInfo <- withTokenVariable'' $ \t -> defaultRetryClientC clusterEnv $ getNodeByName nodeName (BearerWrapper t)
       mgr <- liftIO $ createProxmoxManagerRaw (Just $ nodeApiToken clusterInfo) (nodeIgnoreSSL clusterInfo)
@@ -506,26 +507,19 @@ requestDeploymentNetworks nodeName deploymentId (Just amount) (BearerWrapper tok
   case d of
     Nothing                                -> sendJSONError err404 (JSONError "notFound" "Instance not found" Null)
     (Just _) -> do
-      clusterEnv <- asks $ getEnvFor ClusterManager
-      clusterInfo <- withTokenVariable'' $ \t -> defaultRetryClientC clusterEnv $ getNodeByName nodeName (BearerWrapper t)
-      mgr <- liftIO $ createProxmoxManagerRaw (Just $ nodeApiToken clusterInfo) (nodeIgnoreSSL clusterInfo)
-      nodeUrl' <- liftIO $ tryParseUrl (T.unpack . nodeApiUrl $ clusterInfo)
-      case nodeUrl' of
-        (Left _) -> sendJSONError err500 (JSONError "serverError" "Failed to parse node URL" Null)
-        (Right nodeUrl) -> do
-          let state = ProxmoxState nodeUrl mgr
-          bridges <- defaultRetryClientC' state $ P.getBridgeNodeNetworks nodeName
-          case bridges of
-            (Left e) -> do
-              $(logError) $ T.pack $ "Failed to get bridges: " <> show e
-              sendJSONError err500 (JSONError "serverError" "Failed to get node data" Null)
-            (Right bridgesList) -> do
-              let bridgesNames = map proxmoxNetworkInterface bridgesList
-              let sdnNamesPool = filter (`notElem` bridgesNames) $ iterLetters 8
-              allocRes <- allocateNetworks (DeploymentInstanceDataKey deploymentId) amount sdnNamesPool
-              case allocRes of
-                Nothing -> sendJSONError err400 (JSONError "allocationFailure" "Failed to allocate networks" Null)
-                (Just networks) -> pure networks
+      state <- getNodeDeployState nodeName
+      bridges <- defaultRetryClientC' state $ P.getBridgeNodeNetworks nodeName
+      case bridges of
+        (Left e) -> do
+          $(logError) $ T.pack $ "Failed to get bridges: " <> show e
+          sendJSONError err500 (JSONError "serverError" "Failed to get node data" Null)
+        (Right bridgesList) -> do
+          let bridgesNames = map proxmoxNetworkInterface bridgesList
+          let sdnNamesPool = filter (`notElem` bridgesNames) $ iterLetters 8
+          allocRes <- allocateNetworks (DeploymentInstanceDataKey deploymentId) amount sdnNamesPool
+          case allocRes of
+            Nothing -> sendJSONError err400 (JSONError "allocationFailure" "Failed to allocate networks" Null)
+            (Just networks) -> pure networks
 
 requestDeploymentDisplay :: Text -> Text -> Maybe Int -> BearerWrapper -> AppT [Int]
 requestDeploymentDisplay _ _ _ (BearerWrapper token) = do
@@ -957,13 +951,13 @@ getDeploymentInstance instanceId (BearerWrapper token) = do
               }
             case deploymentInstanceDataDeployConfig of
               Nothing -> pure base
-              (Just d@(DeployConfig { deployVMs = vms, deployParameters = DeployParams { deployUrl = nodeUrl } })) -> do
-                url <- liftIO $ parseBaseUrl (T.unpack nodeUrl)
-                mgr <- liftIO $ createProxmoxManager d
-                let state = ProxmoxState url mgr
-                clusterVM' <- defaultRetryClient' state $ P.getClusterVMs
+              (Just (DeployConfig { deployVMs = vms, deployParameters = DeployParams { deployNodeName = nodeName } })) -> do
+                state <- getNodeDeployState nodeName
+                clusterVM' <- defaultRetryClient' state P.getClusterVMs
                 case clusterVM' of
-                  (Left _) -> pure base
+                  (Left e) -> do
+                    $(logError) $ "Failed to get cluster VMs: " <> (T.pack . show) e
+                    pure base
                   (Right clusterVM) -> do
                     let vmids = mapMaybe configVMID vms
                     let definedVMs = M.fromList $ map (\q -> (fromMaybe "-" (resourceName q), resourceStatus q == VMRunning)) $ filter (\q -> isQEMUResource q && resourceVMID q `elem` vmids) clusterVM
@@ -981,10 +975,8 @@ getVMPortPower vmPort (BearerWrapper token) = do
         let vmid = fromJust $ configVMID vmConfig
         case deploymentInstanceDataDeployConfig instanceData of
           Nothing -> sendJSONError err400 (JSONError "" "" Null)
-          (Just deployConfig@(DeployConfig { deployParameters = DeployParams { deployUrl = url' } })) -> do
-            mgr <- liftIO $ createProxmoxManager deployConfig
-            url <- liftIO $ parseBaseUrl (T.unpack url')
-            let state = ProxmoxState url mgr
+          (Just (DeployConfig { deployParameters = DeployParams { deployNodeName = nodeName } })) -> do
+            state <- getNodeDeployState nodeName
             vms' <- defaultRetryClient' state P.getClusterVMs
             case vms' of
               (Left e) -> do
@@ -1011,10 +1003,8 @@ switchVMPortPower vmPort (BearerWrapper token) = do
         let vmid = fromJust $ configVMID vmConfig
         case deploymentInstanceDataDeployConfig instanceData of
           Nothing -> sendJSONError err400 (JSONError "" "" Null)
-          (Just deployConfig@(DeployConfig { deployParameters = DeployParams { deployUrl = url' } })) -> do
-            mgr <- liftIO $ createProxmoxManager deployConfig
-            url <- liftIO $ parseBaseUrl (T.unpack url')
-            let state = ProxmoxState url mgr
+          (Just (DeployConfig { deployParameters = DeployParams { deployNodeName = nodeName } })) -> do
+            state <- getNodeDeployState nodeName
             vms <- defaultRetryClient' state P.getClusterVMs
             case vms of
               (Left e) -> do
@@ -1058,10 +1048,8 @@ getVMPortNetworks vmPort (BearerWrapper token) = do
         let vmid = fromJust $ configVMID vmConfig
         case deploymentInstanceDataDeployConfig instanceData of
           Nothing -> sendJSONError err400 (JSONError "" "" Null)
-          (Just deployConfig@(DeployConfig { deployParameters = DeployParams { deployUrl = url' } })) -> do
-            mgr <- liftIO $ createProxmoxManager deployConfig
-            url <- liftIO $ parseBaseUrl (T.unpack url')
-            let state = ProxmoxState url mgr
+          (Just (DeployConfig { deployParameters = DeployParams { deployNodeName = nodeName } })) -> do
+            state <- getNodeDeployState nodeName
             vms' <- defaultRetryClient' state P.getClusterVMs
             case vms' of
               (Right vms) -> do
@@ -1111,29 +1099,24 @@ getVMPortSnapshots vmPort = do
   ~(Just (DeploymentTemplateData { deploymentTemplateDataSnapshotPolicy = p@DeploymentSnapshotPolicy { .. }, .. })) <- runDB $ get deploymentInstanceDataParent
   case deploymentInstanceDataDeployConfig of
     Nothing -> pure (p, d, [], vmData)
-    (Just cfg@(DeployConfig { deployParameters = DeployParams { deployUrl=deployUrl } })) -> do
-      mgr <- liftIO $ createProxmoxManager cfg
-      nodeUrl' <- liftIO $ tryParseUrl (T.unpack deployUrl)
-      case nodeUrl' of
-        (Left _) -> sendJSONError err500 (JSONError "serverError" "Failed to parse node URL" Null)
-        (Right nodeUrl) -> do
-          let state = ProxmoxState nodeUrl mgr
-          vms' <- defaultRetryClientC' state P.getClusterVMs
-          case vms' of
-            (Left e) -> do
-              $(logError) $ T.pack $ "Error getting snapshots: " <> show e
-              sendJSONError err500 (JSONError "Internal error" "Failed to get VM list" Null)
-            (Right vms) -> do
-              let vmid = fromMaybe 0 $ configVMID vmData
-              case findQEMUResourceById vmid vms of
-                (Just (QEMUResource { .. })) -> do
-                  snapshots' <- defaultRetryClientC' state $ P.getVMSnapshots resourceNode vmid
-                  case snapshots' of
-                    (Left e) -> do
-                      $(logError) $ T.pack $ "Error getting snapshots: " <> show e
-                      sendJSONError err500 (JSONError "Internal error" "Failed to get snapshots" Null)
-                    (Right (ProxmoxResponse { proxmoxData = snapshots })) -> pure (p, d, snapshots, vmData)
-                _anyOther -> sendJSONError err500 (JSONError "Internal error" "Failed to get VM" Null)
+    (Just (DeployConfig { deployParameters = DeployParams { deployNodeName = name } })) -> do
+      state <- getNodeDeployState name
+      vms' <- defaultRetryClientC' state P.getClusterVMs
+      case vms' of
+        (Left e) -> do
+          $(logError) $ T.pack $ "Error getting snapshots: " <> show e
+          sendJSONError err500 (JSONError "Internal error" "Failed to get VM list" Null)
+        (Right vms) -> do
+          let vmid = fromMaybe 0 $ configVMID vmData
+          case findQEMUResourceById vmid vms of
+            (Just (QEMUResource { .. })) -> do
+              snapshots' <- defaultRetryClientC' state $ P.getVMSnapshots resourceNode vmid
+              case snapshots' of
+                (Left e) -> do
+                  $(logError) $ T.pack $ "Error getting snapshots: " <> show e
+                  sendJSONError err500 (JSONError "Internal error" "Failed to get snapshots" Null)
+                (Right (ProxmoxResponse { proxmoxData = snapshots })) -> pure (p, d, snapshots, vmData)
+            _anyOther -> sendJSONError err500 (JSONError "Internal error" "Failed to get VM" Null)
 
 listVMPortSnapshots :: Text -> BearerWrapper -> AppT [ProxmoxSnapshot]
 listVMPortSnapshots vmPort t@(BearerWrapper token) = let

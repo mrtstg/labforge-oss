@@ -17,9 +17,35 @@ along with this program; if not, see <http://www.gnu.org/licenses>. -}
 {-# LANGUAGE TemplateHaskell   #-}
 module Utils where
 
-import           Data.Map   (Map)
-import qualified Data.Map   as M
+import           Api.BaseUrl
+import           Api.Keycloak.Models
+import           Api.Keycloak.Utils
+import           Api.Retry
+import           Cluster.Client
+import           Cluster.Models.Node
+import           Config
+import           Control.Monad.Reader
+import           Data.Aeson
+import           Data.Map             (Map)
+import qualified Data.Map             as M
 import           Data.Maybe
+import qualified Data.Text            as T
+import           Models.JSONError
+import           Proxmox.Deploy.Ssl
+import           Proxmox.Schema
+import           Servant
+import           Service.Environment
+
+getNodeDeployState :: T.Text -> AppT ProxmoxState
+getNodeDeployState nodeName = do
+  clusterEnv <- asks $ getEnvFor ClusterManager
+  clusterInfo <- withTokenVariable'' $ \t -> defaultRetryClientC clusterEnv $ getNodeByName nodeName (BearerWrapper t)
+  mgr <- liftIO $ createProxmoxManagerRaw (Just $ nodeApiToken clusterInfo) (nodeIgnoreSSL clusterInfo)
+  nodeUrl' <- liftIO $ tryParseUrl (T.unpack . nodeApiUrl $ clusterInfo)
+  case nodeUrl' of
+    (Left _) -> sendJSONError err500 (JSONError "serverError" "Failed to parse node URL" Null)
+    (Right nodeUrl) -> do
+      pure $ ProxmoxState nodeUrl mgr
 
 leaveLastItem :: (Eq a) => a -> [a] -> [a]
 leaveLastItem item = helper [] where

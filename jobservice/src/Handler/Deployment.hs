@@ -79,19 +79,18 @@ defaultErrorFallback m@(JobserviceMessageMeta {deploymentId=deploymentId}) env e
   liftIO $ throwIO $ userError err
 
 generateAndDeployTransaction :: DeployTarget -> JobserviceMessageMeta -> DeployConfig -> AppT Bool
-generateAndDeployTransaction target taskMeta@(JobserviceMessageMeta { deploymentId=deploymentKey }) deployConfig@(DeployConfig { deployParameters = DeployParams {deployUrl=deployUrl, deployNodeName=nodeName} }) = do
+generateAndDeployTransaction target taskMeta@(JobserviceMessageMeta { deploymentId=deploymentKey }) deployConfig@(DeployConfig { deployParameters = DeployParams {deployNodeName=nodeName} }) = do
   cfg <- ask
-  parseRes <- liftIO $ tryParseUrl (T.unpack deployUrl)
-  case parseRes of
+  state' <- getNodeProxmoxState nodeName
+  case state' of
     (Left e) -> do
-      $(logError) $ "Failed to parse URL: " <> T.pack e
+      let e' = T.pack e
+      $(logError) e'
+      sendLogMessage Loki.Error deploymentKey e'
       _ <- setDeploymentInstanceStatus taskMeta Failed
       pure False
-    (Right url) -> do
-      deploymentEnv <- asks $ getEnvFor DeploymentService
-      m <- liftIO $ createProxmoxManager deployConfig
+    (Right state) -> do
       let stages = planTransactionStages deployConfig target
-      let state = ProxmoxState url m
       planState <- defaultInMemoryState target state (sendLogRequest deploymentKey cfg) deployConfig
       v <- liftIO $ runProxmoxClient' state $ do
         a <- P.getBridgeNodeNetworks nodeName

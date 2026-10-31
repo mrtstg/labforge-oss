@@ -24,8 +24,8 @@ import           Api.Retry
 import           Auth.Client
 import qualified Cluster.Client                           as C
 import           Cluster.Models.Node
-import           Control.Exception (throwIO)
 import           Config
+import           Control.Exception                        (throwIO)
 import           Control.Monad.Logger
 import           Control.Monad.Reader
 import           Data.List                                (nub)
@@ -159,7 +159,7 @@ allocateNode (env, msg) m@(JobserviceMessageMeta { .. }) = do
                                   , deployVMs=configuredVMs
                                   , deployNetworks=networks
                                   , deployTemplates=templates
-                                  , deployParameters=deployNode
+                                  , deployParameters=deployNode { deployToken = Nothing } -- hiding used token
                                   }
                                 let patch = DeploymentPatch {
                                   patchInstanceVMLinks=Just linksMap
