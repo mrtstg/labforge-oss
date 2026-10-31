@@ -1,3 +1,49 @@
+x-postgresql-dependency: &restart-on-db
+  postgresql:
+    condition: service_healthy
+    restart: true
+
+x-rabbitmq-dependency: &restart-on-rabbitmq
+  rabbitmq:
+    condition: service_healthy
+    restart: true
+
+x-keycloak-dependency: &restart-on-keycloak
+  keycloak:
+    condition: service_healthy
+    restart: true
+
+x-auth-dependency: &restart-on-auth
+  auth-service:
+    condition: service_healthy
+    restart: true
+
+x-cluster-dependency: &restart-on-cluster
+  cluster-manager:
+    condition: service_healthy
+    restart: true
+
+x-deployment-dependency: &restart-on-deployment
+  deployment-api:
+    condition: service_healthy
+    restart: true
+
+x-kroki-dependency: &restart-on-kroki
+  kroki:
+    condition: service_healthy
+    restart: true
+
+x-loki-dependency: &restart-on-loki
+  loki:
+    condition: service_healthy
+    restart: true
+
+x-generic-service-check: &port-healtcheck
+  test: timeout 5s bash -c ':> /dev/tcp/127.0.0.1/8000' || exit 1
+  interval: 10s
+  timeout: 10s
+  retries: 5
+
 services:
   postgresql:
     image: postgres:15-alpine
@@ -9,6 +55,12 @@ services:
     volumes:
       - ../pgdata:/data/postgres
       - ./db-script.sh:/docker-entrypoint-initdb.d/db-script.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      retries: 5
+      start_period: 30s
+      timeout: 10s
   keycloak:
     image: quay.io/keycloak/keycloak:26.2.5
     restart: unless-stopped
@@ -19,6 +71,13 @@ services:
       - ./keycloak/jq:/usr/bin/jq:ro
     env_file:
       - ../docker.env
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080;echo -e 'GET /health/ready HTTP/1.1\r\nhost: http://localhost\r\nConnection: close\r\n\r\n' >&3;if [ $? -eq 0 ]; then echo 'Healthcheck Successful';exit 0;else echo 'Healthcheck Failed';exit 1;fi;"] 
+      interval: 20s
+      timeout: 15s
+      retries: 5
+    depends_on:
+      <<: *restart-on-db
   redis:
     image: redis:8.2.0-bookworm
     restart: unless-stopped
@@ -42,6 +101,8 @@ services:
     env_file:
       - ../docker.env
       - ../websockify.env
+    depends_on:
+      <<: [*restart-on-auth, *restart-on-cluster]
   auth-service:
     profiles: ['app']
     image: auth-service
@@ -51,6 +112,10 @@ services:
     env_file:
       - ../docker.env
       - ../auth.env
+    healthcheck:
+      <<: *port-healtcheck
+    depends_on:
+      <<: [*restart-on-db, *restart-on-keycloak]
   cluster-manager:
     profiles: ['app']
     image: cluster-manager
@@ -60,6 +125,10 @@ services:
     env_file:
       - ../docker.env
       - ../cluster.env
+    healthcheck:
+      <<: *port-healtcheck
+    depends_on:
+      <<: [*restart-on-db, *restart-on-auth]
   deployment-api:
     profiles: ['app']
     image: deployment-api
@@ -69,6 +138,10 @@ services:
     env_file:
       - ../docker.env
       - ../deployment.env
+    healthcheck:
+      <<: *port-healtcheck
+    depends_on:
+      <<: [*restart-on-db, *restart-on-auth]
   frontend:
     profiles: ['app']
     image: frontend-server
@@ -78,6 +151,10 @@ services:
     env_file:
       - ../docker.env
       - ../frontend.env
+    healthcheck:
+      <<: *port-healtcheck
+    depends_on:
+      <<: [*restart-on-auth, *restart-on-keycloak]
   kroki-proxy:
     profiles: ['app']
     image: kroki-proxy
@@ -87,6 +164,10 @@ services:
     env_file:
       - ../docker.env
       - ../kroki.env
+    healthcheck:
+      <<: *port-healtcheck
+    depends_on:
+      <<: [*restart-on-auth, *restart-on-kroki]
   jobservice:
     profiles: ['app']
     image: jobservice
@@ -97,7 +178,7 @@ services:
       - ../docker.env
       - ../jobservice.env
     depends_on:
-      - rabbitmq
+      <<: [*restart-on-db, *restart-on-rabbitmq, *restart-on-auth, *restart-on-cluster, *restart-on-deployment, *restart-on-loki]
   jobservice-api:
     profiles: ['app']
     image: jobservice-api
@@ -107,14 +188,18 @@ services:
     env_file:
       - ../docker.env
       - ../jobservice-api.env
+    healthcheck:
+      <<: *port-healtcheck
     depends_on:
-      - rabbitmq
+      <<: [*restart-on-db, *restart-on-rabbitmq, *restart-on-auth, *restart-on-deployment]
   kroki:
     profiles: ['app']
     image: yuzutech/kroki
     container_name: labforge-kroki
     hostname: kroki-server
     restart: unless-stopped
+    healthcheck:
+      <<: *port-healtcheck
   grafana:
     profiles: ['app']
     image: labforge-grafana:12.2.0-17567790421-ubuntu
@@ -130,6 +215,8 @@ services:
       - ./grafana/provisioning/:/etc/grafana/provisioning/:ro
       - ./grafana/dashboards/:/etc/grafana/dashboards/:ro
       - ../grafana:/var/lib/grafana
+    depends_on:
+      <<: [*restart-on-keycloak, *restart-on-loki]
   nginx-exporter:
     profiles: ['app']
     image: nginx/nginx-prometheus-exporter:1.4
@@ -164,6 +251,8 @@ services:
       - /var/lib/docker/:/var/lib/docker:ro
     devices:
       - /dev/kmsg:/dev/kmsg
+    environment:
+      CADVISOR_HEALTHCHECK_URL: http://localhost:9092/healthz
     command:
       - '-port=9092'
     restart: unless-stopped
@@ -195,6 +284,11 @@ services:
     volumes:
       - ./loki/config.yaml:/etc/loki/config.yaml:ro
       - ../loki-data:/loki
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:3100/ready || exit 1
+      interval: 10s
+      timeout: 10s
+      retries: 3
   alloy:
     image: grafana/alloy:v1.12.0
     container_name: labforge-alloy
