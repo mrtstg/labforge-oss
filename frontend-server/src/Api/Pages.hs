@@ -1152,8 +1152,7 @@ instancePage dID t Nothing = do
   token <- requireToken' t
   let (ActiveToken { .. }) = token
   let ~(Just userToken) = t
-  d@(DeploymentInstance { instanceDeployConfig = unsafeConfig,.. }) <- globalDecoder' $ defaultRetryClientC deploymentEnv (C.getDeploymentInstance dID userToken)
-  let instanceDeployConfig = fmap (\c@(DeployConfig { deployParameters = p, deployAgent = a }) -> c { deployParameters = p { deployToken = Nothing }, deployAgent = fmap (\agent -> agent { configAgentToken = "" }) a }) unsafeConfig
+  (DeploymentInstance { instanceDeployConfig = instanceDeployConfig,.. }) <- globalDecoder' $ defaultRetryClientC deploymentEnv (C.getDeploymentInstance dID userToken)
 
   let hasGrafanaRole = any ("grafana" `T.isInfixOf`) tokenRealmRoles
   let showText = "open ? 'Закрыть' : 'Открыть'" :: String
@@ -1174,6 +1173,29 @@ instancePage dID t Nothing = do
     justify-content: center;
     align-items: center;
   }
+|]
+  let logsButton = [shamlet|
+$if hasGrafanaRole
+  <div .ml-2>
+    <a .button.is-outlined.is-link target=_blank href=/grafana/d/deploymentLogs/logi-razvertyvanij?from=now-1h&to=now&timezone=browser&var-deployment=#{dID}> Логи
+|]
+  let standConfig = [shamlet|
+$case instanceDeployConfig
+  $of (Just deployConfig)
+    <div x-data="{ open: false }">
+      <div .is-flex.is-flex-direction-row>
+        <div .pr-5>
+          <h2 .subtitle.is-4> Отладочная информация
+            <i .pl-1>
+              (видна администратору)
+        <div>
+          <button .button @click="open = ! open" x-text=#{showText}>
+      <div x-show="open">
+        <pre>
+          #{ LBS.unpack $ encodePretty deployConfig}
+        <pre>
+          #{ LBS.unpack $ encodePretty instanceCriterions }
+  $of Nothing
 |]
   case instanceState of
     Deployed -> do
@@ -1206,9 +1228,7 @@ instancePage dID t Nothing = do
       <a .button.is-danger.is-outlined href=/instance/#{dID}/power?power=0> Выключить все
     <div .ml-2>
       <a .button.is-success.is-outlined href=/instance/#{dID}/power?power=1> Включить все
-    $if hasGrafanaRole
-      <div .ml-2>
-        <a .button.is-outlined.is-link target=_blank href=/grafana/d/deploymentLogs/logi-razvertyvanij?from=now-1h&to=now&timezone=browser&var-deployment=#{dID}> Логи
+    ^{logsButton}
   <table .table.is-fullwidth>
     <thead>
       <tr>
@@ -1268,22 +1288,7 @@ instancePage dID t Nothing = do
                          <span> Ошибка проверки/не проверялось
                        $else
                          <span> #{v}
-  $case instanceDeployConfig
-    $of (Just deployConfig)
-      <div x-data="{ open: false }">
-        <div .is-flex.is-flex-direction-row>
-          <div .pr-5>
-            <h2 .subtitle.is-4> Отладочная информация
-              <i .pl-1>
-                (видна администратору)
-          <div>
-            <button .button @click="open = ! open" x-text=#{showText}>
-        <div x-show="open">
-          <pre>
-            #{ LBS.unpack $ encodePretty deployConfig}
-          <pre>
-            #{ LBS.unpack $ encodePretty instanceCriterions }
-    $of Nothing
+  ^{standConfig}
 |]
     _anyOther -> do
       (\v -> baseTemplate token Nothing (Just . T.unpack $ instanceTitle) v Nothing) [shamlet|
@@ -1298,18 +1303,8 @@ instancePage dID t Nothing = do
       Ой!
     <div .message-body>
       Скоро тут будет ваш стенд. А пока ничего нет, попробуйте обновить страницу позже или обратиться к преподавателю.
-  $case instanceDeployConfig
-    $of (Just deployConfig)
-      <div x-data="{ open: false }">
-        <div .is-flex.is-flex-direction-row>
-          <div .pr-5>
-            <h2 .subtitle.is-4> Отладочная информация
-              <i .pl-1>
-                (видна администратору)
-          <div>
-            <button .button @click="open = ! open" x-text=#{showText}>
-        <div x-show="open"> #{ LBS.unpack $ encodePretty deployConfig}
-    $of Nothing
+  ^{logsButton}
+  ^{standConfig}
   $if (not . null) instanceLogs
     <div x-data="{ open: false }">
       <div .is-flex.is-flex-direction-row>
