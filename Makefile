@@ -59,7 +59,7 @@ update-tokens:
 	curl localhost:8001/api/cluster/websockify/config -o deployment/websockify/tokens.cfg
 
 build-nginx-prod: ./deployment/nginx/Dockerfile ./labforge-docs
-	docker build --network host --build-arg config_dir=deployment/nginx/conf.prod --build-arg ssl_dir=deployment/nginx/ssl-prod -t labforge-nginx-prod -f ./deployment/nginx/Dockerfile .
+	docker build --network host --build-arg config_dir=deployment/nginx/conf.prod --build-arg ssl_dir=deployment/nginx/ssl-prod --build-arg nginx_file=deployment/nginx/nginx-prod.conf -t labforge-nginx-prod -f ./deployment/nginx/Dockerfile .
 
 build-nginx: ./deployment/nginx/Dockerfile ./labforge-docs
 	docker build --network host -t labforge-nginx -f ./deployment/nginx/Dockerfile .
