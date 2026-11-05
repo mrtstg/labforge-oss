@@ -22,6 +22,7 @@ REALM_ROLES=(
     "deployment-instance-admin"
     "jobservice-task-admin"
     "websockify-service"
+    "user-lookup"
 )
 REALM_CLIENTS=(
     "cluster-manager"
@@ -178,7 +179,7 @@ done
 CREATOR_ROLES=(
     "image-view"
     "group-read"
-    "user-read"
+    "user-lookup"
     "deployment-create"
 )
 for role in "${CREATOR_ROLES[@]}"; do

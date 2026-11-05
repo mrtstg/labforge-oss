@@ -1,11 +1,11 @@
 cabal-version: 2.2
 
--- This file has been generated from package.yaml by hpack version 0.38.1.
+-- This file has been generated from package.yaml by hpack version 0.39.6.
 --
 -- see: https://github.com/sol/hpack
 
 name:           keycloak-api
-version:        0.1.3.12
+version:        0.1.3.13
 description:    Please see the README on GitHub at <https://github.com/learnew2/keycloak-api#readme>
 homepage:       https://github.com/learnew2/keycloak-api#readme
 bug-reports:    https://github.com/learnew2/keycloak-api/issues

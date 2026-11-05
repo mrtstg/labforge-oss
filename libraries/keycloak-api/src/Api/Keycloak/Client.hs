@@ -15,6 +15,8 @@ module Api.Keycloak.Client
   , getAllUserGroups
   , getUserBriefInfo
   , getUserRealmRoles
+  , searchRealmUsers'
+  , searchRealmUsers
   ) where
 
 import           Api.Keycloak
@@ -51,7 +53,8 @@ validateToken
   :<|> getGroupMembers'
   :<|> getUserGroups'
   :<|> getUserBriefInfo
-  :<|> getUserRealmRoles = client api
+  :<|> getUserRealmRoles
+  :<|> searchRealmUsers' = client api
 
 noContentStatusWrapper :: ClientM a -> ClientM ()
 noContentStatusWrapper req = do
@@ -75,6 +78,10 @@ getAllRealmGroups realmName token = let
     groups <- getRealmGroups realmName pageNumber token
     if null groups then pure acc else helper (acc ++ groups) (pageNumber + 1)
   in helper [] 1
+
+searchRealmUsers :: Text -> Text -> Int -> Int -> BearerWrapper -> ClientM [BriefUser]
+searchRealmUsers realmName search pageSize pageNumber token = do
+  searchRealmUsers' realmName (Just True) (Just $ pageSize * (pageNumber - 1)) (Just pageSize) (Just search) (Just True) token
 
 getGroupMembers :: Text -> Text -> Int -> BearerWrapper -> ClientM [BriefUser]
 getGroupMembers realmName group pageNumber = do

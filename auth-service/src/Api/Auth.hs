@@ -78,12 +78,26 @@ authServer =
   :<|> getUserRealmRoles'
   :<|> getPagedGroupIDMembers
   :<|> getAllGroupIDMembers
+  :<|> searchUsers
+
+searchUsers :: Maybe Int -> Maybe Int -> Maybe Text -> BearerWrapper -> AppT [BriefUser]
+searchUsers page' pageSize' q' (BearerWrapper token) = do
+  ~(ActiveToken { .. }) <- requireToken token
+  if any (`elem` tokenRealmRoles) ["user-read", "user-lookup"] then do
+    let page = min 999 $ max 1 $ fromMaybe 1 page'
+    let pageSize = min 100 $ max 10 $ fromMaybe 10 pageSize'
+    let q = fromMaybe "" q'
+    Config { .. } <- ask
+    withTokenVariable'' $ \t -> runClientApp keycloakEnv $ searchRealmUsers keycloakRealm q pageSize page (BearerWrapper t)
+  else sendJSONError err403 (JSONError "unauthorized" "Insufficent permissions" $ object [ "message" .= String "У вас нет прав на выполнение данного действия"])
 
 getUserBriefInfo' :: Text -> BearerWrapper -> AppT BriefUser
 getUserBriefInfo' userId (BearerWrapper token) = do
-  _ <- requireRealmRoles token ["user-read"]
-  Config { .. } <- ask
-  withTokenVariable'' $ \t -> runClientApp keycloakEnv $ getUserBriefInfo keycloakRealm userId (BearerWrapper t)
+  ~(ActiveToken { .. }) <- requireToken token
+  if any (`elem` tokenRealmRoles) ["user-read", "user-lookup"] then do
+    Config { .. } <- ask
+    withTokenVariable'' $ \t -> runClientApp keycloakEnv $ getUserBriefInfo keycloakRealm userId (BearerWrapper t)
+  else sendJSONError err403 (JSONError "unauthorized" "Insufficent permissions" $ object [ "message" .= String "У вас нет прав на выполнение данного действия"])
 
 getPagedUserGroups :: Text -> BearerWrapper -> Maybe Int -> AppT [FoundGroup]
 getPagedUserGroups userId (BearerWrapper token) pageN = do
