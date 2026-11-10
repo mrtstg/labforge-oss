@@ -28,6 +28,858 @@
   "links": [],
   "panels": [
     {
+      "id": 10,
+      "title": "Проверены",
+      "type": "stat",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 5,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "refId": "A",
+          "panelId": 1,
+          "withTransforms": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "Проверены"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Нет проверки",
+      "type": "stat",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "gridPos": {
+        "x": 5,
+        "y": 0,
+        "w": 5,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "refId": "A",
+          "panelId": 1,
+          "withTransforms": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "Нет проверки"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Средний прогресс",
+      "type": "stat",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "gridPos": {
+        "x": 10,
+        "y": 0,
+        "w": 5,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "refId": "A",
+          "panelId": 1,
+          "withTransforms": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "Средний прогресс"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "Ошибок выполнения",
+      "type": "stat",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "gridPos": {
+        "x": 15,
+        "y": 0,
+        "w": 5,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "refId": "A",
+          "panelId": 1,
+          "withTransforms": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "Ошибок выполнения"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "title": "Последняя проверка",
+      "type": "stat",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "refId": "A",
+          "panelId": 1,
+          "withTransforms": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeAsLocal",
+          "decimals": 0,
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "Последняя проверка"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "title": "Прогресс проверенных пользователей",
+      "type": "bargauge",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "refId": "A",
+          "panelId": 1,
+          "withTransforms": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "Нет проверки",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 50
+              },
+              {
+                "color": "green",
+                "value": 100
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "values": true,
+          "calcs": []
+        }
+      },
+      "transformations": [
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "include",
+            "match": "all",
+            "filters": [
+              {
+                "fieldName": "Первый критерий",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": 1
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "include",
+            "match": "all",
+            "filters": [
+              {
+                "fieldName": "Проверен",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": 1
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "Пользователь",
+                "Прогресс"
+              ]
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Прогресс",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "title": "Критерии: доля успешных проверок",
+      "type": "barchart",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "refId": "A",
+          "panelId": 1,
+          "withTransforms": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "Нет проверки",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 50
+              },
+              {
+                "color": "green",
+                "value": 100
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "Критерий",
+        "showValue": "always",
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "include",
+            "match": "all",
+            "filters": [
+              {
+                "fieldName": "Первый пользователь",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": 1
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "Критерий",
+                "Доля успеха"
+              ]
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Доля успеха",
+                "desc": false
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "title": "Пользователи × критерии",
+      "type": "table",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "refId": "A",
+          "panelId": 1,
+          "withTransforms": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "cellOptions": {
+              "type": "auto"
+            },
+            "align": "left"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(?!Пользователь$).*"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "-2": {
+                        "text": "Нет проверки",
+                        "color": "gray"
+                      },
+                      "-1": {
+                        "text": "Ошибка",
+                        "color": "orange"
+                      },
+                      "0": {
+                        "text": "Не выполнен",
+                        "color": "red"
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "^([1-9][0-9]*)$",
+                      "result": {
+                        "text": "Выполнено ($1)",
+                        "color": "green"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "gray",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": -1
+                    },
+                    {
+                      "color": "red",
+                      "value": 0
+                    },
+                    {
+                      "color": "green",
+                      "value": 1
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Пользователь"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 240
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "frozenColumns": {
+          "left": 1
+        }
+      },
+      "transformations": [
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "include",
+            "match": "all",
+            "filters": [
+              {
+                "fieldName": "Строка критерия",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": 1
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "Пользователь",
+                "Критерий",
+                "Результат матрицы"
+              ]
+            }
+          }
+        },
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "rowField": "Пользователь",
+            "columnField": "Критерий",
+            "valueField": "Результат матрицы",
+            "emptyValue": "null"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "Пользователь\\Критерий": "Пользователь"
+            }
+          }
+        }
+      ],
+      "description": "Строки — пользователи, столбцы — критерии. Выполненные критерии показывают исходный балл: «Выполнено (5)». При одинаковых именах добавляется короткий ID."
+    },
+    {
+      "id": 24,
+      "title": "Критерии выбранного пользователя",
+      "type": "stat",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "refId": "A",
+          "panelId": 1,
+          "withTransforms": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Нет проверки"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byType",
+              "options": "number"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "-2": {
+                        "text": "Нет проверки",
+                        "color": "gray"
+                      },
+                      "-1": {
+                        "text": "Ошибка",
+                        "color": "orange"
+                      },
+                      "0": {
+                        "text": "Не выполнен",
+                        "color": "red"
+                      }
+                    }
+                  },
+                  {
+                    "type": "range",
+                    "options": {
+                      "from": 1,
+                      "to": 1000000000.0,
+                      "result": {
+                        "text": "Выполнен",
+                        "color": "green"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "gray",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": -1
+                    },
+                    {
+                      "color": "red",
+                      "value": 0
+                    },
+                    {
+                      "color": "green",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": true,
+          "calcs": [],
+          "fields": "/Результат/"
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "transformations": [
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "include",
+            "match": "all",
+            "filters": [
+              {
+                "fieldName": "Строка критерия",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": 1
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "include",
+            "match": "all",
+            "filters": [
+              {
+                "fieldName": "userId",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": "${User}"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "Критерий",
+                "Результат"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
       "datasource": {
         "type": "yesoreyeram-infinity-datasource",
         "uid": "labforge-infinity"
@@ -55,23 +907,44 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
-                "value": 0
+                "color": "gray",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": -1
               },
               {
                 "color": "red",
-                "value": 80
+                "value": 0
+              },
+              {
+                "color": "green",
+                "value": 1
               }
             ]
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Время проверки"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocal"
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 15,
         "w": 24,
         "x": 0,
-        "y": 0
+        "y": 33
       },
       "id": 1,
       "options": {
@@ -82,66 +955,168 @@
       "pluginVersion": "12.2.0-17567790421",
       "targets": [
         {
-          "columns": [
-            {
-              "selector": "checkedAt",
-              "text": "Время проверки",
-              "type": "timestamp_epoch_s"
-            },
-            {
-              "selector": "userName",
-              "text": "Пользователь",
-              "type": "string"
-            },
-            {
-              "selector": "name",
-              "text": "Критерий",
-              "type": "string"
-            },
-            {
-              "selector": "score",
-              "text": "Балл",
-              "type": "number"
-            }
-          ],
-          "computed_columns": [],
+          "refId": "A",
           "datasource": {
             "type": "yesoreyeram-infinity-datasource",
             "uid": "labforge-infinity"
           },
-          "filters": [],
-          "format": "table",
-          "global_query_id": "",
-          "parser": "backend",
-          "refId": "A",
-          "root_selector": "",
-          "source": "url",
           "type": "json",
+          "source": "url",
           "url": "/api/deployment/deployments/results?deploymentId=${Deployment}&groupId=${Group}",
           "url_options": {
-            "data": "",
             "method": "GET"
-          }
+          },
+          "parser": "backend",
+          "format": "table",
+          "root_selector": "($raw := $; $users := $reduce([${Members:raw}],function($a,$v){$append($a,$v)},[]); $name := function($u){($full := $trim(($u.firstName ? $u.firstName : \"\") & \" \" & ($u.lastName ? $u.lastName : \"\")); $full != \"\" ? $full : $u.username)}; $label := function($u){($n := $name($u); $count($users[$name($)=$n])>1 ? $n & \" · \" & $substring($u.id,0,8) : $n)}; $criteria := $reduce([${Criteria:raw}],function($a,$v){$append($a,$v)},[]); $n := $count($criteria); $rows := [$map($users,function($u){$map($criteria,function($c){($r := $raw[userId=$u.id and name=$c][0]; $checked := $exists($r.checkedAt) and $r.checkedAt > 0; {\"userId\":$u.id,\"user\":$label($u),\"name\":$c,\"score\":$checked ? $r.score : -2,\"checked\":$checked ? 1 : 0,\"passed\":$checked and $r.score > 0 ? 1 : 0,\"error\":$checked and $r.score < 0 ? 1 : 0,\"time\":$checked ? $r.checkedAt : 0})})})]; $rows := $reduce($rows,function($a,$v){$append($a,$v)},[]); $people := [$map($users,function($u){($rs := $rows[userId=$u.id]; $p := $sum([$rs.passed,0]); {\"userId\":$u.id,\"user\":$label($u),\"passed\":$p,\"checked\":$sum([$rs.checked,0])>0 ? 1 : 0,\"progress\":$n>0 ? 100*$p/$n : 0})})]; $totalChecked := $count($people[checked=1]); $unchecked := $count($users)-$totalChecked; $avg := $totalChecked>0 ? $average($people[checked=1].progress) : null; $errors := $sum([$rows.error,0]); $last := $max($rows.time)>0 ? $max($rows.time)*1000 : null; $summary := {\"Проверены\":$totalChecked,\"Нет проверки\":$unchecked,\"Средний прогресс\":$avg,\"Ошибок выполнения\":$errors,\"Последняя проверка\":$last}; $out := [$map($rows,function($r){($person := $people[userId=$r.userId][0]; $records := $raw[userId=$r.userId and name=$r.name]; $peers := $rows[name=$r.name and checked=1]; $merge([$summary,{\"userId\":$r.userId,\"Пользователь\":$r.user,\"Критерий\":$r.name,\"Результат\":$r.score,\"Результат матрицы\":$string($r.score),\"Балл\":$records[0].score,\"Время проверки\":$r.time>0 ? $r.time*1000 : null,\"Статус\":$r.time<=0 ? \"Нет проверки\" : $r.score>0 ? \"Выполнен\" : $r.score=0 ? \"Не выполнен\" : \"Ошибка\",\"Прогресс\":$person.progress,\"Выполнено\":$person.passed,\"Проверен\":$person.checked,\"Первый критерий\":$r.name=$criteria[0] ? 1 : 0,\"Первый пользователь\":$r.userId=$users[0].id ? 1 : 0,\"Есть результат\":$count($records)>0 ? 1 : 0,\"Строка критерия\":1,\"Доля успеха\":$count($peers)>0 ? 100*$sum($peers.passed)/$count($peers) : null}]))})]; $count($out)>0 ? $out : [$merge([$summary,{\"Строка критерия\":0,\"Есть результат\":0,\"Первый критерий\":0,\"Первый пользователь\":0}])])",
+          "columns": [
+            {
+              "selector": "userId",
+              "text": "userId",
+              "type": "string"
+            },
+            {
+              "selector": "Пользователь",
+              "text": "Пользователь",
+              "type": "string"
+            },
+            {
+              "selector": "Критерий",
+              "text": "Критерий",
+              "type": "string"
+            },
+            {
+              "selector": "Результат",
+              "text": "Результат",
+              "type": "number"
+            },
+            {
+              "selector": "Балл",
+              "text": "Балл",
+              "type": "number"
+            },
+            {
+              "selector": "Время проверки",
+              "text": "Время проверки",
+              "type": "number"
+            },
+            {
+              "selector": "Статус",
+              "text": "Статус",
+              "type": "string"
+            },
+            {
+              "selector": "Прогресс",
+              "text": "Прогресс",
+              "type": "number"
+            },
+            {
+              "selector": "Выполнено",
+              "text": "Выполнено",
+              "type": "number"
+            },
+            {
+              "selector": "Проверен",
+              "text": "Проверен",
+              "type": "number"
+            },
+            {
+              "selector": "Первый критерий",
+              "text": "Первый критерий",
+              "type": "number"
+            },
+            {
+              "selector": "Первый пользователь",
+              "text": "Первый пользователь",
+              "type": "number"
+            },
+            {
+              "selector": "Есть результат",
+              "text": "Есть результат",
+              "type": "number"
+            },
+            {
+              "selector": "Строка критерия",
+              "text": "Строка критерия",
+              "type": "number"
+            },
+            {
+              "selector": "Доля успеха",
+              "text": "Доля успеха",
+              "type": "number"
+            },
+            {
+              "selector": "Проверены",
+              "text": "Проверены",
+              "type": "number"
+            },
+            {
+              "selector": "Нет проверки",
+              "text": "Нет проверки",
+              "type": "number"
+            },
+            {
+              "selector": "Средний прогресс",
+              "text": "Средний прогресс",
+              "type": "number"
+            },
+            {
+              "selector": "Ошибок выполнения",
+              "text": "Ошибок выполнения",
+              "type": "number"
+            },
+            {
+              "selector": "Последняя проверка",
+              "text": "Последняя проверка",
+              "type": "number"
+            },
+            {
+              "selector": "Результат матрицы",
+              "text": "Результат матрицы",
+              "type": "string"
+            }
+          ],
+          "filters": [],
+          "computed_columns": []
         }
       ],
       "title": "Результаты проверки",
       "transformations": [
         {
-          "id": "organize",
+          "id": "filterByValue",
           "options": {
-            "excludeByName": {},
-            "includeByName": {},
-            "indexByName": {
-              "Балл": 0,
-              "Время проверки": 3,
-              "Критерий": 1,
-              "Пользователь": 2
-            },
-            "renameByName": {}
+            "type": "include",
+            "match": "all",
+            "filters": [
+              {
+                "fieldName": "Есть результат",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": 1
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "Балл",
+                "Статус",
+                "Критерий",
+                "Пользователь",
+                "Время проверки"
+              ]
+            }
           }
         }
       ],
-      "type": "table"
+      "type": "table",
+      "description": "Общий источник результатов: один запрос API на обновление. Остальные панели используют его данные до трансформаций через Dashboard. Таблица показывает исходные записи."
     }
   ],
   "preload": false,
@@ -151,16 +1126,13 @@
     "list": [
       {
         "allowCustomValue": false,
-        "current": {
-          "text": "test",
-          "value": "test"
-        },
+        "current": {},
         "datasource": {
           "type": "yesoreyeram-infinity-datasource",
           "uid": "labforge-infinity"
         },
         "definition": "",
-        "label": "Разверытывание",
+        "label": "Развёртывание",
         "name": "Deployment",
         "options": [],
         "query": {
@@ -209,10 +1181,7 @@
         "type": "query"
       },
       {
-        "current": {
-          "text": "-",
-          "value": ""
-        },
+        "current": {},
         "datasource": {
           "type": "yesoreyeram-infinity-datasource",
           "uid": "labforge-infinity"
@@ -248,6 +1217,162 @@
         "refresh": 1,
         "regex": "",
         "type": "query"
+      },
+      {
+        "name": "Members",
+        "label": "Members",
+        "type": "query",
+        "hide": 2,
+        "refresh": 1,
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "labforge-infinity"
+        },
+        "options": [],
+        "current": {
+          "text": "members",
+          "value": "[]"
+        },
+        "query": {
+          "queryType": "infinity",
+          "refId": "variable",
+          "infinityQuery": {
+            "refId": "A",
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "labforge-infinity"
+            },
+            "type": "json",
+            "source": "url",
+            "url": "/api/auth/groups/id/${Group}/members/all",
+            "url_options": {
+              "method": "GET"
+            },
+            "parser": "backend",
+            "format": "table",
+            "root_selector": "([{\"__text\":\"members\",\"__value\":$string([$])}])",
+            "columns": [
+              {
+                "selector": "__text",
+                "text": "__text",
+                "type": "string"
+              },
+              {
+                "selector": "__value",
+                "text": "__value",
+                "type": "string"
+              }
+            ],
+            "filters": [],
+            "computed_columns": []
+          },
+          "meta": {
+            "textField": "__text",
+            "valueField": "__value"
+          }
+        }
+      },
+      {
+        "name": "Criteria",
+        "label": "Criteria",
+        "type": "query",
+        "hide": 2,
+        "refresh": 1,
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "labforge-infinity"
+        },
+        "options": [],
+        "current": {
+          "text": "criteria",
+          "value": "[]"
+        },
+        "query": {
+          "queryType": "infinity",
+          "refId": "variable",
+          "infinityQuery": {
+            "refId": "A",
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "labforge-infinity"
+            },
+            "type": "json",
+            "source": "url",
+            "url": "/api/deployment/deployments/${Deployment}",
+            "url_options": {
+              "method": "GET"
+            },
+            "parser": "backend",
+            "format": "table",
+            "root_selector": "([{\"__text\":\"criteria\",\"__value\":$string([criterions.name])}])",
+            "columns": [
+              {
+                "selector": "__text",
+                "text": "__text",
+                "type": "string"
+              },
+              {
+                "selector": "__value",
+                "text": "__value",
+                "type": "string"
+              }
+            ],
+            "filters": [],
+            "computed_columns": []
+          },
+          "meta": {
+            "textField": "__text",
+            "valueField": "__value"
+          }
+        }
+      },
+      {
+        "name": "User",
+        "label": "Пользователь (персональные карточки)",
+        "type": "query",
+        "hide": 0,
+        "refresh": 1,
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "labforge-infinity"
+        },
+        "options": [],
+        "current": {},
+        "query": {
+          "queryType": "infinity",
+          "refId": "variable",
+          "infinityQuery": {
+            "refId": "A",
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "labforge-infinity"
+            },
+            "type": "json",
+            "source": "inline",
+            "parser": "backend",
+            "format": "table",
+            "root_selector": "($users := $; $name := function($u){($full := $trim(($u.firstName ? $u.firstName : \"\") & \" \" & ($u.lastName ? $u.lastName : \"\")); $full != \"\" ? $full : $u.username)}; $label := function($u){($n := $name($u); $count($users[$name($)=$n])>1 ? $n & \" · \" & $substring($u.id,0,8) : $n)}; [$map($users,function($u){{\"__text\":$label($u),\"__value\":$u.id}})])",
+            "columns": [
+              {
+                "selector": "__text",
+                "text": "__text",
+                "type": "string"
+              },
+              {
+                "selector": "__value",
+                "text": "__value",
+                "type": "string"
+              }
+            ],
+            "filters": [],
+            "computed_columns": [],
+            "data": "${Members:raw}"
+          },
+          "meta": {
+            "textField": "__text",
+            "valueField": "__value"
+          }
+        }
       }
     ]
   },
@@ -255,9 +1380,12 @@
     "from": "now-30m",
     "to": "now"
   },
-  "timepicker": {},
+  "timepicker": {
+    "hidden": false
+  },
   "timezone": "browser",
   "title": "Результаты проверки",
   "uid": "aa8k5gl",
-  "version": 1
+  "version": 7,
+  "description": "Последние результаты проверок. Балл > 0 — выполнено; 0 — не выполнено; отрицательный — ошибка. Нулевое время — нет проверки. Средний прогресс и распределение рассчитаны среди проверенных пользователей."
 }
