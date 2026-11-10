@@ -6,5 +6,8 @@ run:
 build-vnc:
 	$(MAKE) -C ../single-vnc-page build
 
-build-image: build-vnc deployment/Dockerfile
+build-guac:
+	$(MAKE) -C ../guacamole-console publish
+
+build-image: build-vnc build-guac deployment/Dockerfile
 	docker build --network host -t frontend-server -f deployment/Dockerfile .
