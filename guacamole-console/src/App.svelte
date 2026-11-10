@@ -1,0 +1,123 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { getConsoleLocation } from './lib/console-location.js';
+  import { createSession } from './lib/session';
+  import { MAX_CLIPBOARD_LENGTH } from './lib/input.js';
+
+  const connection = getConsoleLocation(document.URL);
+  let host: HTMLDivElement;
+  let session: ReturnType<typeof createSession> | null = null;
+  let connected = false;
+  let state = 'Подключение…';
+  let desktopName = '';
+  let error = '';
+  let clipboard = '';
+  let notice = '';
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  let busy = false;
+  let mounted = false;
+
+  function showNotice(message: string) {
+    clearTimeout(noticeTimer);
+    notice = message;
+    noticeTimer = message ? setTimeout(() => {
+      notice = '';
+      noticeTimer = undefined;
+    }, 5000) : undefined;
+  }
+
+  function connect() {
+    session?.dispose();
+    session = null;
+    connected = false;
+    error = '';
+    showNotice('');
+    state = 'Подключение…';
+    desktopName = '';
+    if (!connection || !mounted) return;
+    session = createSession(host, connection, {
+      onState: (value, label) => { connected = value; state = label; },
+      onError: message => { error = message; },
+      onName: name => { desktopName = name; },
+      onClipboard: text => { clipboard = text; showNotice('Получен удалённый буфер обмена.'); },
+    });
+  }
+
+  onMount(() => {
+    mounted = true;
+    connect();
+    return () => {
+      mounted = false;
+      showNotice('');
+      session?.dispose();
+      session = null;
+    };
+  });
+
+  async function clipboardAction(action: 'type' | 'read' | 'send') {
+    if (busy) return;
+    busy = true;
+    error = '';
+    showNotice('');
+    const currentSession = session;
+    try {
+      if (action === 'read') {
+        if (!navigator.clipboard?.readText) throw new Error('Чтение буфера недоступно. Вставьте текст в поле вручную.');
+        const text = await navigator.clipboard.readText();
+        if (!mounted || session !== currentSession) return;
+        if (text.length > MAX_CLIPBOARD_LENGTH) throw new Error('Буфер ограничен 64 КБ текста.');
+        clipboard = text;
+        await currentSession?.typeText(text);
+      } else if (action === 'type') {
+        await currentSession?.typeText(clipboard);
+      } else if (action === 'send') {
+        currentSession?.setClipboard(clipboard);
+        showNotice('Для вставки нажмите Ctrl+V. В терминале попробуйте Ctrl+Shift+V или Shift+Insert.');
+      }
+    } catch (cause) {
+      if (mounted && session === currentSession) error = cause instanceof Error ? cause.message : 'Не удалось выполнить операцию с буфером.';
+    } finally {
+      if (mounted) busy = false;
+    }
+  }
+</script>
+
+<svelte:head>
+  <title>{desktopName || (connection ? `Подключение ${connection.connectionId}` : 'Консоль подключения')}</title>
+</svelte:head>
+
+<main class="guacamole-console">
+  {#if connection}
+    <header class="console-heading">
+      <h3 class="text-xl font-semibold">
+        {desktopName || `Подключение ${connection.connectionId}`} — <span role="status">{state}</span>
+      </h3>
+      <button class="button" disabled={busy} on:click={connect}>Переподключиться</button>
+    </header>
+    <section class="console-controls" aria-label="Управление удалённой консолью">
+      <div class="console-toolbar">
+        <button class="button" disabled={!connected || busy} on:click={() => session?.chord([0xffe3, 0xffe9, 0xffff])}>Ctrl + Alt + Del</button>
+        <label class="is-sr-only" for="clipboard">Текст / буфер обмена</label>
+        <textarea class="textarea clipboard-input" id="clipboard" rows="1" maxlength={MAX_CLIPBOARD_LENGTH} bind:value={clipboard} placeholder="Введите или вставьте текст"></textarea>
+        <button class="button" disabled={!connected || busy || !clipboard} on:click={() => clipboardAction('type')}>Вставить текст</button>
+        <button class="button" disabled={!connected || busy} on:click={() => clipboardAction('read')}>Вставить из буфера</button>
+      </div>
+      <div class="console-toolbar">
+        <button class="button" disabled={!connected || busy} on:click={() => session?.chord([0xffe9, 0xff09])}>Alt + Tab</button>
+        <button class="button" disabled={!connected || busy} on:click={() => session?.chord([0xff1b])}>Esc</button>
+        <button class="button" disabled={!connected || busy} on:click={() => session?.chord([0xffe3, 0x76])}>Ctrl + V</button>
+        <button class="button" disabled={!connected || busy} on:click={() => session?.chord([0xffe3, 0xffe1, 0x56])}>Ctrl + Shift + V</button>
+        <button class="button" disabled={!connected || busy} on:click={() => session?.chord([0xffe1, 0xff63])}>Shift + Insert</button>
+        <button class="button" disabled={!connected || busy} on:click={() => clipboardAction('send')}>В удалённый буфер</button>
+      </div>
+      <p class="help">Вставка клавишами — до 1000 символов. Для ввода с клавиатуры нажмите на экран консоли.</p>
+      {#if busy}<p role="status">Обработка текста…</p>{/if}
+      {#if notice}<p role="status">{notice}</p>{/if}
+    </section>
+    {#if error}<p class="has-text-danger" role="alert">{error}</p>{/if}
+    <div class="console-viewport" bind:this={host}></div>
+  {:else}
+    <h1 class="title is-4">Некорректный адрес подключения</h1>
+    <p>Откройте страницу вида <code>/connection/43/console</code>.</p>
+  {/if}
+</main>

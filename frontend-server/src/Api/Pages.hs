@@ -114,6 +114,7 @@ type PagesAPI = AuthHeader' :> QueryParam "page" Int :> Get '[HTML] Html
   :<|> "tasks" :> "group" :> Capture "groupId" Text :> "cancel" :> AuthHeader' :> Get '[HTML] Html
   :<|> "image" :> Capture "imageId" Int :> "edit" :> AuthHeader' :> Get '[HTML] Html
   :<|> "deployment" :> Capture "deploymentId" Int :> AuthHeader' :> Get '[HTML] Html
+  :<|> "connection" :> Capture "connectionId" Int :> "console" :> AuthHeader' :> Get '[HTML] Html
 
 encodeQ = T.decodeUtf8 . urlEncode True . T.encodeUtf8
 
@@ -161,6 +162,7 @@ pagesServer = indexPage
   :<|> deleteTaskGroup
   :<|> imageEditPage
   :<|> openDeploymentPage
+  :<|> guacamoleConsolePage
 
 deleteTaskGroup :: Text -> Maybe BearerWrapper -> AppT Html
 deleteTaskGroup groupId t = do
@@ -772,6 +774,23 @@ notFound = do
       <p class="title"> Страница не найдена!
       <p class="subtitle"> Страница с данным адресом недоступна.
 |]
+
+guacamoleConsolePage :: Int -> Maybe BearerWrapper -> AppT Html
+guacamoleConsolePage _ t = let
+  body = [shamlet|
+<div .block>
+  <div .container>
+    <div #app>
+|]
+  after = [shamlet|
+<script defer src=/static/js/guacamole-console.js>
+|]
+  head = [shamlet|
+<link rel=stylesheet href=/static/css/guacamole-console.css>
+|]
+  in do
+  token <- requireToken' t
+  vncTemplate token (Just head) (Just "VNC") body (Just after)
 
 vncPageFull :: Text -> Maybe BearerWrapper -> AppT Html
 vncPageFull vmPort t = let
