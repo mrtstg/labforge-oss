@@ -185,7 +185,7 @@ logoutEndpoint (BearerWrapper token) = do
   Config { .. } <- ask
   deleteValue' (T.unpack token)
   let url = keycloakUrl { baseUrlPath = baseUrlPath keycloakUrl <> "/realms/" <> T.unpack keycloakRealm <> "/protocol/openid-connect/logout" }
-  tempRedirectTo (showBaseUrl url)
+  throwError $ err307 { errHeaders = [("Location", BS.pack $ showBaseUrl url), ("Set-Cookie", "token=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax")] }
 
 redirectOnPortal :: AppT ()
 redirectOnPortal = do
@@ -206,7 +206,7 @@ loginCallback (Just code) (Just url) = do
       $(logError) $ "Failed to request user access token: " <> (T.pack . show) e
       loginFailEndpoint
     (Right (GrantResponse { .. })) -> do
-      throwError $ err307 { errHeaders = [("Location", BS.pack redirectUrl), ("Set-Cookie", BS.pack $ "token=" <> T.unpack accessToken <> "; Max-Age=" <> show authCookieAge <> "; Path=/")] }
+      throwError $ err307 { errHeaders = [("Location", BS.pack redirectUrl), ("Set-Cookie", BS.pack $ "token=" <> T.unpack accessToken <> "; Max-Age=" <> show authCookieAge <> "; Path=/; Secure; HttpOnly; SameSite=Lax")] }
 loginCallback _ _ = loginFailEndpoint
 
 createRole :: BearerWrapper -> RoleCreateRequest -> AppT ()
