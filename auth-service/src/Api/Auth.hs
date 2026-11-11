@@ -96,7 +96,14 @@ getUserBriefInfo' userId (BearerWrapper token) = do
   ~(ActiveToken { .. }) <- requireToken token
   if any (`elem` tokenRealmRoles) ["user-read", "user-lookup"] then do
     Config { .. } <- ask
-    withTokenVariable'' $ \t -> runClientApp keycloakEnv $ getUserBriefInfo keycloakRealm userId (BearerWrapper t)
+    user' <- getOrCacheJsonValue (Just 60) ("brief-user-" <> T.unpack userId) $ do
+     r <- withTokenVariable'' $ \t -> runClientApp keycloakEnv $ getUserBriefInfo keycloakRealm userId (BearerWrapper t)
+     (pure . pure) r
+    case user' of
+      (Left e) -> do
+        $(logError) $ "Cache error: " <> T.pack e
+        sendJSONError err500 (JSONError "internalError" "Failed to retrieve user" Null)
+      (Right user) -> pure user
   else sendJSONError err403 (JSONError "unauthorized" "Insufficent permissions" $ object [ "message" .= String "У вас нет прав на выполнение данного действия"])
 
 getPagedUserGroups :: Text -> BearerWrapper -> Maybe Int -> AppT [FoundGroup]
