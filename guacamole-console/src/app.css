@@ -33,6 +33,7 @@
 .guacamole-console .font-semibold { font-weight: 600; }
 .guacamole-console .console-toolbar + .console-toolbar { margin-top: .5rem; }
 .guacamole-console .console-controls { flex: 0 0 auto; margin-bottom: .5rem; }
+.guacamole-console .console-controls[hidden] { display: none; }
 
 .guacamole-console .clipboard-input {
   flex: 1 1 18rem;

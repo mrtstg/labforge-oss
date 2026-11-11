@@ -4,6 +4,8 @@
   import { createSession } from './lib/session';
   import { MAX_CLIPBOARD_LENGTH } from './lib/input.js';
 
+  export let connectionName = '';
+
   const connection = getConsoleLocation(document.URL);
   let host: HTMLDivElement;
   let session: ReturnType<typeof createSession> | null = null;
@@ -16,6 +18,7 @@
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let busy = false;
   let mounted = false;
+  let controlsHidden = true;
 
   function showNotice(message: string) {
     clearTimeout(noticeTimer);
@@ -83,18 +86,23 @@
 </script>
 
 <svelte:head>
-  <title>{desktopName || (connection ? `Подключение ${connection.connectionId}` : 'Консоль подключения')}</title>
+  <title>{connectionName || desktopName || 'Консоль подключения'}</title>
 </svelte:head>
 
 <main class="guacamole-console">
   {#if connection}
     <header class="console-heading">
       <h3 class="text-xl font-semibold">
-        {desktopName || `Подключение ${connection.connectionId}`} — <span role="status">{state}</span>
+        {connectionName || desktopName || 'Консоль подключения'} — <span role="status">{state}</span>
       </h3>
-      <button class="button" disabled={busy} on:click={connect}>Переподключиться</button>
+      <div class="buttons mb-0">
+        <button class="button" aria-expanded={!controlsHidden} aria-controls="console-controls" on:click={() => controlsHidden = !controlsHidden}>
+          {controlsHidden ? 'Показать панель' : 'Скрыть панель'}
+        </button>
+        <button class="button" disabled={busy} on:click={connect}>Переподключиться</button>
+      </div>
     </header>
-    <section class="console-controls" aria-label="Управление удалённой консолью">
+    <section class="console-controls" id="console-controls" hidden={controlsHidden} aria-label="Управление удалённой консолью">
       <div class="console-toolbar">
         <button class="button" disabled={!connected || busy} on:click={() => session?.chord([0xffe3, 0xffe9, 0xffff])}>Ctrl + Alt + Del</button>
         <label class="is-sr-only" for="clipboard">Текст / буфер обмена</label>
