@@ -56,6 +56,7 @@ import qualified Data.Text.Lazy                           as LT
 import           Database.Persist
 import qualified Deployment.Client                        as C
 import qualified Deployment.Client                        as Deployment
+import           Deployment.Models.Connection
 import           Deployment.Models.Deployment
 import           Deployment.Models.Stats
 import qualified Jobservice.Client                        as J
@@ -115,6 +116,8 @@ type PagesAPI = AuthHeader' :> QueryParam "page" Int :> Get '[HTML] Html
   :<|> "image" :> Capture "imageId" Int :> "edit" :> AuthHeader' :> Get '[HTML] Html
   :<|> "deployment" :> Capture "deploymentId" Int :> AuthHeader' :> Get '[HTML] Html
   :<|> "connection" :> Capture "connectionId" Int :> "console" :> AuthHeader' :> Get '[HTML] Html
+  :<|> "connections" :> QueryParam "page" Int :> AuthHeader' :> Get '[HTML] Html
+  :<|> "connection" :> Capture "connectionId" Int :> "edit" :> AuthHeader' :> Get '[HTML] Html
 
 encodeQ = T.decodeUtf8 . urlEncode True . T.encodeUtf8
 
@@ -163,6 +166,8 @@ pagesServer = indexPage
   :<|> imageEditPage
   :<|> openDeploymentPage
   :<|> guacamoleConsolePage
+  :<|> connectionsPage
+  :<|> connectionEditPage
 
 deleteTaskGroup :: Text -> Maybe BearerWrapper -> AppT Html
 deleteTaskGroup groupId t = do
@@ -778,21 +783,24 @@ notFound = do
 |]
 
 guacamoleConsolePage :: Int -> Maybe BearerWrapper -> AppT Html
-guacamoleConsolePage _ t = let
-  body = [shamlet|
+guacamoleConsolePage cId t = do
+  token <- requireToken' t
+  let ~(Just userToken) = t
+  deploymentEnv <- asks $ getEnvFor DeploymentService
+  connection <- globalDecoder' $ defaultRetryClientC deploymentEnv $ C.getConnectionByID cId userToken
+  let name = connectionName connection
+  let body = [shamlet|
 <div .block>
   <div .container>
-    <div #app>
+    <div #app data-connection-name=#{name}>
 |]
-  after = [shamlet|
+  let after = [shamlet|
 <script defer src=/static/js/guacamole-console.js>
 |]
-  head = [shamlet|
+  let head = [shamlet|
 <link rel=stylesheet href=/static/css/guacamole-console.css>
 |]
-  in do
-  token <- requireToken' t
-  vncTemplate token (Just head) (Just "VNC") body (Just after)
+  vncTemplate token (Just head) (Just $ T.unpack name) body (Just after)
 
 vncPageFull :: Text -> Maybe BearerWrapper -> AppT Html
 vncPageFull vmPort t = let
@@ -1069,6 +1077,290 @@ deploymentListPage pageN q t = do
             <a .card-footer-item href=/deployment/#{templateId}/instances> Стенды
             <a .card-footer-item href=/deployment/#{templateId}/edit> Редактировать
     ^{genericPaginationWidget d page f}
+|]
+
+connectionFormFields :: Text -> DeploymentConnectionCredentials -> Html
+connectionFormFields name (DeploymentConnectionCredentials { .. }) = [shamlet|
+<div .field>
+  <label .label for=connectionName> Название
+  <div .control>
+    <input #connectionName .input type=text name=name value=#{name} required minlength=1 maxlength=50>
+<div .field>
+  <label .label for=connectionProtocol> Протокол
+  <div .control>
+    <div .select.is-fullwidth>
+      <select #connectionProtocol name=protocol>
+        <option value=rdp :connectionType == RDPConnection:selected> RDP
+        <option value=vnc :connectionType == VNCConnection:selected> VNC
+        <option value=ssh :connectionType == SSHConnection:selected> SSH
+<div .field>
+  <label .label for=connectionHostname> Адрес сервера
+  <div .control>
+    <input #connectionHostname .input type=text name=hostname value=#{connectionHostname} required>
+<div .field>
+  <label .label for=connectionPort> Порт
+  <div .control>
+    <input #connectionPort .input type=number name=port value=#{connectionPort} required min=1 max=65535>
+<div .field>
+  <label .label for=connectionUsername> Имя пользователя
+  <div .control>
+    <input #connectionUsername .input type=text name=username value=#{connectionUsername} autocomplete=off>
+<div .field>
+  <label .label for=connectionPassword> Пароль
+  <div .control>
+    <input #connectionPassword .input type=password name=password value=#{connectionPassword} autocomplete=new-password>
+|]
+
+connectionFormData :: Maybe Int -> Html
+connectionFormData cId = let
+  endpoint = "/api/deployment/connections" <> maybe "" (("/" <>) . show) cId
+  method = if isJust cId then "PATCH" else "POST" :: String
+  in [shamlet|
+<script>
+  ^{unwrapErrorFunction}
+  document.addEventListener('alpine:init', () => {
+    Alpine.data("connectionForm", () => ({
+      enabled: true,
+      deleteConnection() {
+        if (!this.enabled || !window.confirm("Удалить подключение? Это действие нельзя отменить.")) return;
+        this.enabled = false;
+        fetch("#{endpoint}", {
+          method: "DELETE"
+        }).then(r => {
+          unwrapError(r, () => { window.location.href = "/connections"; }, (e) => {
+            this.addNotification(e);
+            this.enabled = true;
+          });
+        }).catch(err => {
+          this.addNotification("Ошибка удаления подключения: " + err);
+          this.enabled = true;
+        });
+      },
+      sendRequest(event) {
+        if (!this.enabled) return;
+        const fields = new FormData(event.target);
+        const payload = {
+          name: fields.get('name').trim(),
+          credentials: {
+            protocol: fields.get('protocol'),
+            hostname: fields.get('hostname').trim(),
+            port: Number(fields.get('port')),
+            username: fields.get('username'),
+            password: fields.get('password')
+          }
+        };
+        this.enabled = false;
+        fetch("#{endpoint}", {
+          method: "#{method}",
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        }).then(r => {
+          unwrapError(r, () => { window.location.href = "/connections"; }, (e) => {
+            this.addNotification(e);
+            this.enabled = true;
+          });
+        }).catch(err => {
+          this.addNotification("Ошибка сохранения подключения: " + err);
+          this.enabled = true;
+        });
+      }
+    }))
+  })
+|]
+
+connectionEditPage :: Int -> Maybe BearerWrapper -> AppT Html
+connectionEditPage cId t = do
+  token <- requireToken' t
+  let ~(Just userToken) = t
+  deploymentEnv <- asks $ getEnvFor DeploymentService
+  DeploymentConnection { .. } <- globalDecoder' $ defaultRetryClientC deploymentEnv $ C.getConnectionByID cId userToken
+  unless (canEditConnection token connectionOwnerId) $ sendJSONError err403 (JSONError "forbidden" "You're not owner of connection" Null)
+  credentials <- maybe (sendJSONError err500 (JSONError "internalError" "Connection credentials are missing" Null)) pure connectionCredentials
+  (\v -> baseTemplate token Nothing (Just "Редактирование подключения") v (Just $ connectionFormData (Just cId))) [shamlet|
+<div .container>
+  <h1 .title.is-3> Редактирование подключения
+  <form .box.block method=POST x-data=connectionForm @submit.prevent="sendRequest($event)">
+    ^{connectionFormFields connectionName credentials}
+    <div .buttons>
+      <button type=submit .button.is-success x-bind:disabled="!enabled" x-bind:class="{ 'is-loading': !enabled }"> Сохранить
+      <a .button href=/connections> Отмена
+      <button type=button .button.is-danger x-bind:disabled="!enabled" @click="deleteConnection()"> Удалить
+|]
+
+connectionAccessFormData :: Html
+connectionAccessFormData = [shamlet|
+<script>
+  document.addEventListener('alpine:init', () => {
+    Alpine.data("connectionAccessForm", (connectionId, users) => ({
+      showed: false,
+      users: users,
+      query: "",
+      results: [],
+      page: 1,
+      hasNext: false,
+      searching: false,
+      busy: false,
+      searchVersion: 0,
+      displayName(user) {
+        return [user.firstName, user.lastName].filter(Boolean).join(' ') || user.username || user.id;
+      },
+      hasAccess(user) {
+        return this.users.some(item => item.id === user.id);
+      },
+      async request(url) {
+        const response = await fetch(url);
+        const data = await response.json();
+        if (!response.ok) throw new Error((data.context && data.context.message) || data.error || "Ошибка запроса");
+        return data;
+      },
+      async search(page = 1) {
+        const version = ++this.searchVersion;
+        const query = this.query.trim();
+        this.results = [];
+        this.hasNext = false;
+        this.page = page;
+        this.searching = false;
+        if (query.length < 2) return;
+        this.searching = true;
+        try {
+          const users = await this.request('/api/auth/users/search?pageSize=20&q=' + encodeURIComponent(query) + '&page=' + page);
+          if (version !== this.searchVersion || query !== this.query.trim()) return;
+          this.results = users;
+          this.hasNext = users.length === 20;
+        } catch (err) {
+          if (version === this.searchVersion && query === this.query.trim()) this.addNotification(err.message);
+        } finally {
+          if (version === this.searchVersion) this.searching = false;
+        }
+      },
+      async toggleAccess(user) {
+        if (this.busy) return;
+        this.busy = true;
+        try {
+          const result = await this.request('/api/deployment/connections/' + connectionId + '/grant/' + encodeURIComponent(user.id));
+          if (result.granted) {
+            if (!this.hasAccess(user)) this.users.push(user);
+          } else {
+            this.users = this.users.filter(item => item.id !== user.id);
+          }
+        } catch (err) {
+          this.addNotification(err.message);
+        } finally {
+          this.busy = false;
+        }
+      }
+    }))
+  })
+|]
+
+connectionAccessModal :: Html
+connectionAccessModal = let
+  modal = [(":class", "{ 'is-active': showed }")] :: [(Text, Text)]
+  userKey = [(":key", "user.id")] :: [(Text, Text)]
+  in [shamlet|
+<div .modal *{modal} role=dialog aria-modal=true aria-label="Доступ к подключению">
+  <div .modal-background @click="showed = false">
+  <div .modal-card>
+    <header .modal-card-head>
+      <p .modal-card-title> Доступ к подключению
+      <button type=button .delete aria-label=Закрыть @click="showed = false">
+    <section .modal-card-body>
+      <h2 .subtitle.is-5> Доступ выдан
+      <p x-show="users.length === 0"> Доступ пока никому не выдан.
+      <div .table-container x-show="users.length > 0">
+        <table .table.is-fullwidth>
+          <thead>
+            <tr>
+              <th> Пользователь
+              <th> Логин
+              <th>
+          <tbody>
+            <template x-for="user in users" *{userKey}>
+              <tr>
+                <td x-text="displayName(user)">
+                <td x-text="user.username">
+                <td>
+                  <button type=button .button.is-danger.is-outlined.is-small x-bind:disabled="busy" @click="toggleAccess(user)"> Отозвать
+      <h2 .subtitle.is-5.mt-5> Добавить пользователя
+      <form @submit.prevent="search()">
+        <div .field.has-addons>
+          <div .control.is-expanded>
+            <input .input type=search x-model="query" @input.debounce.300ms="search()" placeholder="Имя, логин или email" aria-label="Поиск пользователей" minlength=2>
+          <div .control>
+            <button type=submit .button x-bind:disabled="searching"> Найти
+      <p .help> Введите хотя бы два символа.
+      <p .mt-3 x-show="searching"> Поиск…
+      <p .mt-3 x-show="!searching && query.trim().length >= 2 && results.length === 0"> Пользователи не найдены.
+      <div .table-container x-show="results.length > 0">
+        <table .table.is-fullwidth>
+          <thead>
+            <tr>
+              <th> Пользователь
+              <th> Логин
+              <th>
+          <tbody>
+            <template x-for="user in results" *{userKey}>
+              <tr>
+                <td x-text="displayName(user)">
+                <td x-text="user.username">
+                <td>
+                  <button type=button .button.is-success.is-small x-bind:disabled="busy || hasAccess(user)" @click="toggleAccess(user)" x-text="hasAccess(user) ? 'Доступ выдан' : 'Выдать доступ'">
+      <div .buttons.mt-3>
+        <button type=button .button.is-small x-show="page > 1" x-bind:disabled="searching" @click="search(page - 1)"> Назад
+        <button type=button .button.is-small x-show="hasNext" x-bind:disabled="searching" @click="search(page + 1)"> Далее
+    <footer .modal-card-foot>
+      <button type=button .button @click="showed = false"> Закрыть
+|]
+
+connectionsPage :: Maybe Int -> Maybe BearerWrapper -> AppT Html
+connectionsPage pageN t = do
+  token <- requireToken' t
+  let page = unpackPage pageN
+  let ~(Just userToken) = t
+  deploymentEnv <- asks $ getEnvFor DeploymentService
+  connectionResp@(PagedResponse {responseTotal=connectionTotal, responseObjects=connections}) <- globalDecoder' $ defaultRetryClientC deploymentEnv $ C.getConnections (Just page) userToken
+  let managedConnections = filter (canEditConnection token . connectionOwnerId) connections
+  grants <- mapM (\connection -> do
+    userIds <- globalDecoder' $ defaultRetryClientC deploymentEnv $ C.getConnectionGrants (connectionId connection) userToken
+    pure (connectionId connection, userIds)) managedConnections
+  users <- gatherUsers $ nub $ concatMap snd grants
+  let connectionUsers cId = map (\uid -> fromMaybe (BriefUser uid uid Nothing Nothing Nothing) (M.lookup uid users)) $ fromMaybe [] (lookup cId grants)
+  let totallyEmpty = page == 1 && connectionTotal == 0
+  let f p = [shamlet|/connections?page=#{preEscapedToHtml p}|]
+  let accessState cId ownerId = if canEditConnection token ownerId then
+        [("x-data", "connectionAccessForm(" <> T.pack (show cId) <> "," <> T.decodeUtf8 (LBS.toStrict $ encode $ connectionUsers cId) <> ")"), ("@keydown.escape.window", "showed = false")] else [] :: [(Text, Text)]
+  let canCreate = canCreateConnections token
+  let after = Just $ do
+        when canCreate $ connectionFormData Nothing
+        unless (null managedConnections) connectionAccessFormData
+  let credentials = DeploymentConnectionCredentials RDPConnection "" 3389 "" ""
+  (\v -> baseTemplate token Nothing (Just "Подключения") v after) [shamlet|
+<div .container>
+  $if canCreate
+    <details .box.block>
+      <summary .is-clickable> Создать подключение
+      <form .mt-4 method=POST x-data=connectionForm @submit.prevent="sendRequest($event)">
+        ^{connectionFormFields "" credentials}
+        <button type=submit .button.is-success x-bind:disabled="!enabled" x-bind:class="{ 'is-loading': !enabled }"> Создать
+  $if totallyEmpty
+    <h1 .title.is-3> Доступных подключений нет!
+  $else
+    <h1 .title.is-3> Доступные подключения
+    <div .columns.is-multiline>
+    $forall (DeploymentConnection { .. }) <- connections
+      <div .column *{accessState connectionId connectionOwnerId}>
+        <div .card>
+          <header .card-header>
+            <p .card-header-title>
+              #{connectionName}
+          <footer .card-footer>
+            <a .card-footer-item href=/connection/#{connectionId}/console> Открыть
+            $if canEditConnection token connectionOwnerId
+              <a .card-footer-item href=/connection/#{connectionId}/edit> Редактировать
+              <a .card-footer-item role=button tabindex=0 @click="showed = true" @keydown.enter.prevent="showed = true" @keydown.space.prevent="showed = true"> Доступ
+          $if canEditConnection token connectionOwnerId
+            ^{connectionAccessModal}
+    ^{genericPaginationWidget connectionResp page f}
 |]
 
 indexPage :: Maybe BearerWrapper -> Maybe Int -> AppT Html

@@ -171,6 +171,7 @@ $doctype 5
               <a href=/api/auth/login class="button">
                 Войти
             $of ActiveToken { .. }
+              <a .navbar-item href=/connections> Подключения
               $if any (flip elem tokenRealmRoles) [grafanaAdmin, grafanaEditor, grafanaViewer]
                 <a .navbar-item href=/grafana/> Мониторинг
               $if any (flip elem tokenRealmRoles) [deploymentAdmin, deploymentCreator, imageAdmin, imageViewer, jobserviceTaskAdmin]

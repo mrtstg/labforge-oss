@@ -40,6 +40,22 @@ deploymentCreator = "deployment-create"
 deploymentAdmin :: Text
 deploymentAdmin = "deployment-admin"
 
+connectionAdmin :: Text
+connectionAdmin = "connection-admin"
+
+connectionCreator :: Text
+connectionCreator = "connection-create"
+
+canCreateConnections :: IntrospectResponse -> Bool
+canCreateConnections InactiveToken = False
+canCreateConnections (ActiveToken { .. }) =
+  any (`elem` tokenRealmRoles) [connectionAdmin, connectionCreator]
+
+canEditConnection :: IntrospectResponse -> Text -> Bool
+canEditConnection InactiveToken _ = False
+canEditConnection (ActiveToken { .. }) ownerId =
+  tokenUUID == Just ownerId || connectionAdmin `elem` tokenRealmRoles
+
 imageViewer :: Text
 imageViewer = "image-view"
 
