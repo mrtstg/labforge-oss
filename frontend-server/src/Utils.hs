@@ -85,6 +85,13 @@ describeJobserviceTaskKind (JobservicePower {deploymentPower=powerOn}) = if powe
 describeJobserviceTaskKind (JobserviceRollback {deploymentSnapshot=snapshot}) = "Откат к снапшоту " <> snapshot
 describeJobserviceTaskKind (JobserviceSnapshot {deploymentSnapshot=snapshot,deploymentDelete=doDelete}) = if doDelete then "Удаление снапшота " <> snapshot else "Создание снапшота " <> snapshot
 
+gatherUserNames :: M.Map Text BriefUser -> M.Map Text Text
+gatherUserNames usersMap = let
+  namesMap = M.map briefDisplayName usersMap
+  userNames = map snd $ M.toList namesMap
+  repeatableNames = filter (\x -> length (filter (==x) userNames) > 1) userNames
+  in M.fromList . map (\(k, v) -> (k, if v `elem` repeatableNames then v <> " (" <> maybe "" userUsername (M.lookup k usersMap) <> ")" else v)) . M.toList $ namesMap
+
 gatherUsers :: [Text] -> AppT (M.Map Text BriefUser)
 gatherUsers userIds = do
   authEnv <- asks $ getEnvFor AuthService

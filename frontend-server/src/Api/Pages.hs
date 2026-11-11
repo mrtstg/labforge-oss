@@ -194,8 +194,9 @@ tasksPage pageN t = do
   let deploymentIds = mapMaybe (maybe Nothing (pure . Jobservice.Models.templateId) . jobserviceTaskMeta) tasks
   deploymentMap <- genericClientLoseGather deploymentIds (\did -> withTokenVariable' $ \t -> defaultRetryClientC deploymentEnv $ Deployment.getDeploymentTemplate did (BearerWrapper t))
   tasksUsers <- gatherUsers userIds
-  let checkUser meta = maybe "" briefDisplayName $ M.lookup (maybe "" (fromMaybe "" . targetUserId) meta) tasksUsers
-  let checkAuthor meta = maybe "" briefDisplayName $ M.lookup (maybe "" (fromMaybe "" . authorId) meta) tasksUsers
+  let userNames = gatherUserNames tasksUsers
+  let checkUser meta = fromMaybe "" $ M.lookup (maybe "" (fromMaybe "" . targetUserId) meta) userNames
+  let checkAuthor meta = fromMaybe "" $ M.lookup (maybe "" (fromMaybe "" . authorId) meta) userNames
   let checkTemplate meta = maybe "-" templateTitle $ M.lookup (maybe 0 Jobservice.Models.templateId meta) deploymentMap
   ts <- getUnixIntTime
   let f p = [shamlet|/tasks?page=#{preEscapedToHtml p}|]
@@ -275,6 +276,7 @@ deploymentInstancesPage did pageN refreshFlag groupFlag q t = do
     globalDecoder' $ defaultRetryClientC authEnv (Auth.getAllGroups (BearerWrapper token'))
   let roleNames = map groupName allRoles
   userData <- gatherUsers (map briefDeploymentUser instances)
+  let userNames = gatherUserNames userData
   let totallyEmpty = page == 1 && total == 0
   let group = fromMaybe "" groupFlag
   let searchForm = [shamlet|
@@ -348,9 +350,9 @@ deploymentInstancesPage did pageN refreshFlag groupFlag q t = do
         <div .card>
           <header .card-header>
             <p .card-header-title>
-              $case M.lookup briefDeploymentUser userData
-                $of (Just (BriefUser { .. }))
-                  #{ fromMaybe "-" userFirstName } #{ fromMaybe "-" userLastName }
+              $case M.lookup briefDeploymentUser userNames
+                $of (Just userName)
+                  #{userName}
                 $of Nothing
                   Пользователь #{briefDeploymentUser}
           <div .card-content>
