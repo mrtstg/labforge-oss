@@ -7,6 +7,7 @@ x-extra-hosts:
   - "cadvisor:127.0.0.1"
   - "loki:127.0.0.1"
   - "postgres:127.0.0.1"
+  - "guacd:127.0.0.1"
 
 services:
   postgresql:
@@ -49,6 +50,13 @@ services:
     container_name: redis
     ports:
       - 6379:6379
+  guacd:
+    image: guacamole/guacd:1.6.0
+    restart: unless-stopped
+    container_name: labforge-guacd
+    hostname: guacd
+    ports:
+      - 4822:4822
   dev-nginx:
     image: labforge-nginx
     container_name: labforge-nginx

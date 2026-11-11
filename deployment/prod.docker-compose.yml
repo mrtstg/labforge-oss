@@ -83,6 +83,11 @@ services:
     restart: unless-stopped
     container_name: redis
     hostname: redis
+  guacd:
+    image: guacamole/guacd:1.6.0
+    restart: unless-stopped
+    container_name: labforge-guacd
+    hostname: guacd
   nginx:
     profiles: ['app']
     image: labforge-nginx-prod
