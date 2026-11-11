@@ -319,3 +319,49 @@ func consumeWebsocket(ws *websocket.Websocket) {
 func formatLog(format string, args ...interface{}) string {
 	return fmt.Sprintf(format, args...)
 }
+
+func TestVNCAccessMonitorClosesBothLegs(t *testing.T) {
+	for _, status := range []int{403, 500} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			var requests atomic.Int32
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.Header.Get("Authorization") != "Bearer user-token" || r.Header.Get("X-VM-PORT") != "1001" {
+					t.Error("wrong access headers")
+				}
+				w.WriteHeader(status)
+			}))
+			defer backend.Close()
+			source, browser := newWebsocketPair(t)
+			target, proxmox := newWebsocketPair(t)
+			source.SetTimeout(time.Second)
+			target.SetTimeout(time.Second)
+			conf := ProxyConfig{TokenEndpoint: backend.URL, AccessCheckInterval: time.Millisecond, AccessCheckMaxAge: 50 * time.Millisecond}
+			p := newTestPeer(source, target, conf)
+			p.header = "Bearer user-token"
+			p.accessVerifiedAt = time.Now()
+			h := &WebsocketVncProxyHandler{conf: conf, httpClient: backend.Client()}
+			stopped := make(chan struct{})
+			go func() { defer close(stopped); h.revalidateAccess(p) }()
+			select {
+			case <-stopped:
+			case <-time.After(2 * time.Second):
+				t.Fatal("access monitor did not close peer")
+			}
+			for _, ws := range []*websocket.Websocket{browser, proxmox} {
+				ws.SetTimeout(time.Second)
+				if _, err := ws.RecvMsg(); err == nil {
+					t.Fatal("websocket remained open")
+				}
+			}
+			if requests.Load() == 0 {
+				t.Fatal("no access checks")
+			}
+			before := requests.Load()
+			time.Sleep(10 * time.Millisecond)
+			if requests.Load() != before {
+				t.Fatal("checks continued after closure")
+			}
+		})
+	}
+}

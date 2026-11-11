@@ -30,17 +30,18 @@ import (
 )
 
 type peer struct {
-	id     uint64
-	source *websocket.Websocket
-	target *websocket.Websocket
-	header string
-	vm     string
-	node   string
-	client string
-	start  time.Time
-	closed int32
-	conf   ProxyConfig
-	done   chan struct{}
+	id               uint64
+	source           *websocket.Websocket
+	target           *websocket.Websocket
+	header           string
+	vm               string
+	node             string
+	client           string
+	start            time.Time
+	closed           int32
+	conf             ProxyConfig
+	done             chan struct{}
+	accessVerifiedAt time.Time
 
 	sourceMu sync.Mutex // serializes writes to the browser websocket
 	targetMu sync.Mutex // serializes writes to the Proxmox websocket
@@ -132,6 +133,7 @@ type ProxyConfig struct {
 	Timeout              time.Duration
 	HeartbeatInterval    time.Duration
 	AccessCheckInterval  time.Duration
+	AccessCheckMaxAge    time.Duration
 	UpgradeHeader        http.Header
 	CheckOrigin          func(r *http.Request) bool
 }
@@ -179,6 +181,10 @@ func NewWebsocketVncProxyHandler(conf ProxyConfig) *WebsocketVncProxyHandler {
 	if conf.AccessCheckInterval <= 0 {
 		conf.AccessCheckInterval = conf.Timeout * 8 / 10
 	}
+	if conf.CheckOrigin == nil {
+		conf.CheckOrigin = sameOrigin
+	}
+
 	handler := &WebsocketVncProxyHandler{
 		httpClient: &http.Client{Timeout: conf.Timeout},
 		conf:       conf,
@@ -278,26 +284,13 @@ func (e *heartbeatTimeoutError) Timeout() bool   { return true }
 func (e *heartbeatTimeoutError) Temporary() bool { return true }
 
 func (h *WebsocketVncProxyHandler) revalidateAccess(p *peer) {
-	ticker := time.NewTicker(h.conf.AccessCheckInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ticker.C:
-			h.validateAccess(p)
-		case <-p.done:
-			return
-		}
-	}
-}
-
-func (h *WebsocketVncProxyHandler) validateAccess(p *peer) {
-	status, err := h.checkAccess(context.Background(), p.header, p.vm)
-	if err != nil {
-		h.conf.errorf("event=vnc_access_check_error connection_id=%d vm=%s node=%s err_type=%s err=%q", p.id, p.vm, p.node, errorType(err), errorText(err))
-		return
-	}
-	if status >= 400 && status < 500 {
-		h.conf.infof("event=vnc_access_revoked connection_id=%d vm=%s node=%s status=%d", p.id, p.vm, p.node, status)
+	code := monitorAccess(p.done, h.conf.AccessCheckInterval, h.conf.AccessCheckMaxAge, p.accessVerifiedAt,
+		func(ctx context.Context) (int, error) { return h.checkAccess(ctx, p.header, p.vm) },
+		func(err error) {
+			h.conf.errorf("event=vnc_access_check_error connection_id=%d vm=%s node=%s err_type=%s err=%q", p.id, p.vm, p.node, errorType(err), errorText(err))
+		})
+	if code != 0 {
+		h.conf.infof("event=vnc_access_closed connection_id=%d vm=%s node=%s status=%d", p.id, p.vm, p.node, code)
 		p.Close("authorization", nil)
 	}
 }
@@ -384,6 +377,11 @@ func (h *WebsocketVncProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	if !sameOrigin(r) {
+		http.Error(w, "request origin not allowed", http.StatusForbidden)
+		return
+	}
+
 	identifier := r.URL.Query().Get("token")
 	target, err := ParseConsoleTarget(identifier)
 	if err != nil {
@@ -411,6 +409,7 @@ func (h *WebsocketVncProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		http.Error(w, http.StatusText(status), status)
 		return
 	}
+	verifiedAt := time.Now()
 	lookupCtx, lookupCancel := context.WithTimeout(r.Context(), h.conf.Timeout)
 	node, err := h.lookupNode(lookupCtx, target.VMID)
 	lookupCancel()
@@ -449,17 +448,18 @@ func (h *WebsocketVncProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 	}
 
 	p := &peer{
-		id:          h.nextConnectionID.Add(1),
-		source:      source,
-		target:      upstream,
-		header:      authHeader,
-		vm:          identifier,
-		node:        node,
-		client:      r.RemoteAddr,
-		start:       start,
-		conf:        h.conf,
-		done:        make(chan struct{}),
-		connections: h.Connections,
+		id:               h.nextConnectionID.Add(1),
+		source:           source,
+		target:           upstream,
+		header:           authHeader,
+		vm:               identifier,
+		node:             node,
+		client:           r.RemoteAddr,
+		start:            start,
+		accessVerifiedAt: verifiedAt,
+		conf:             h.conf,
+		done:             make(chan struct{}),
+		connections:      h.Connections,
 	}
 	nowUnix := time.Now().UnixNano()
 	p.lastClientActivity.Store(nowUnix)

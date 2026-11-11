@@ -15,6 +15,28 @@ func setRequiredEnv(t *testing.T) {
 	t.Setenv("PROXMOX_API_URL", "https://pve.example:8006/")
 	t.Setenv("PROXMOX_API_TOKEN", "PVEAPIToken=gateway@pve!console=secret")
 	t.Setenv("PROXMOX_CA_FILE", "")
+	t.Setenv("QUACD_URL", "")
+}
+
+func TestGuacdURL(t *testing.T) {
+	for _, tc := range []struct{ url, address string }{
+		{"", ""}, {"tcp://guacd:4822", "guacd:4822"},
+		{"tcp://guacd", "guacd:4822"}, {"tcp://[::1]:4823", "[::1]:4823"},
+	} {
+		t.Run(tc.url, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("QUACD_URL", tc.url)
+			config, err := LoadConfigFromEnv()
+			if err != nil || config.GuacdAddress != tc.address {
+				t.Fatalf("address=%q err=%v", config.GuacdAddress, err)
+			}
+		})
+	}
+	for _, value := range []string{"http://guacd:4822", "guacd:4822", "tcp://", "tcp://guacd:0", "tcp://guacd:65536", "tcp://guacd:bad", "tcp://user@guacd", "tcp://guacd/path", "tcp://guacd?host=x", "tcp://guacd#fragment"} {
+		if _, err := parseGuacdURL(value); err == nil {
+			t.Errorf("accepted invalid QUACD_URL %q", value)
+		}
+	}
 }
 
 func TestLoadConfigFromEnv(t *testing.T) {

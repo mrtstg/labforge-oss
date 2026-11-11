@@ -29,9 +29,6 @@ func main() {
 		ClientMaxMessageSize: config.ClientMaxMessageSize,
 		InfoLog:              log.Printf,
 		ErrorLog:             log.Printf,
-		CheckOrigin: func(*http.Request) bool {
-			return true
-		},
 	}
 
 	handler := NewWebsocketVncProxyHandler(proxyConfig)
@@ -39,9 +36,23 @@ func main() {
 
 	server := &http.Server{
 		Addr:    ":6080",
-		Handler: handler,
+		Handler: gatewayHandler(handler, config, serviceTokens),
 	}
+	log.Printf("event=gateway_starting listen=%s guacamole_configured=%t", server.Addr, config.GuacdAddress != "")
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
+}
+
+func gatewayHandler(vnc http.Handler, config Config, serviceTokens *ServiceTokenClient) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("/api/guacamole", &GuacamoleHandler{
+		Address:       config.GuacdAddress,
+		DeploymentURL: config.DeploymentURL,
+		ServiceTokens: serviceTokens,
+		Logf:          log.Printf,
+		httpClient:    &http.Client{Timeout: defaultTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+	})
+	mux.Handle("/", vnc)
+	return mux
 }

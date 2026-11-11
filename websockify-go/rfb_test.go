@@ -1,10 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"encoding/hex"
+	"net"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -40,27 +41,55 @@ func TestVNCChallengeResponseRejectsInvalidChallenge(t *testing.T) {
 func TestNegotiateBrowserRFBOffersNoAuthentication(t *testing.T) {
 	pendingResult := make(chan []byte, 1)
 	errorResult := make(chan error, 1)
+	clientDone := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ws, err := (websocket.Upgrader{Subprotocols: []string{"binary"}}).Upgrade(w, r, nil)
 		if err != nil {
 			errorResult <- err
 			return
 		}
+		ws.SetTimeout(time.Second)
+		defer ws.SendClose(websocket.CloseNormalClosure, "test complete")
 		pending, err := negotiateBrowserRFB(ws)
 		if err != nil {
 			errorResult <- err
 			return
 		}
 		pendingResult <- pending
+		<-clientDone
 	}))
 	defer server.Close()
+	defer close(clientDone)
 
-	client, err := websocket.NewClientWebsocket("ws"+strings.TrimPrefix(server.URL, "http"), websocket.ClientOption{
-		Protocol: []string{"binary"},
-	})
+	// Preserve bytes read past HTTP 101: the server can send its RFB version
+	// in the same read as the upgrade response. NewClientWebsocket drops them.
+	req, err := http.NewRequest(http.MethodGet, server.URL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	conn, err := net.DialTimeout("tcp", req.URL.Host, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+	req.Header.Set("Upgrade", "websocket")
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Sec-WebSocket-Version", "13")
+	req.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+	req.Header.Set("Sec-WebSocket-Protocol", "binary")
+	if err := req.Write(conn); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(conn)
+	response, err := http.ReadResponse(reader, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("unexpected upgrade status: %s", response.Status)
+	}
+	client := websocket.NewWebsocket(&guacamoleTestConn{Conn: conn, reader: reader}).SetClient().SetTimeout(time.Second)
 	defer client.SendClose(websocket.CloseNormalClosure, "test complete")
 
 	if got := receiveBinaryMessage(t, client); string(got) != rfbVersion38 {

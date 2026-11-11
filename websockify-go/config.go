@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -22,6 +23,7 @@ type Config struct {
 	Auth                 AuthConfig
 	ClusterURL           string
 	DeploymentURL        string
+	GuacdAddress         string
 	ClientMaxMessageSize int
 	Proxmox              ProxmoxConfig
 }
@@ -43,6 +45,10 @@ type ProxmoxConfig struct {
 }
 
 func LoadConfigFromEnv() (Config, error) {
+	guacdAddress, err := parseGuacdURL(strings.TrimSpace(os.Getenv("QUACD_URL")))
+	if err != nil {
+		return Config{}, err
+	}
 	authURL, err := requiredServiceURL("AUTH_URL")
 	if err != nil {
 		return Config{}, err
@@ -116,6 +122,7 @@ func LoadConfigFromEnv() (Config, error) {
 		},
 		ClusterURL:           clusterURL,
 		DeploymentURL:        deploymentURL,
+		GuacdAddress:         guacdAddress,
 		ClientMaxMessageSize: clientMaxMessageSize,
 		Proxmox: ProxmoxConfig{
 			APIURL:             apiURL,
@@ -126,6 +133,27 @@ func LoadConfigFromEnv() (Config, error) {
 			Timeout:            defaultTimeout,
 		},
 	}, nil
+}
+
+// An empty value keeps the existing VNC-only configuration working.
+func parseGuacdURL(value string) (string, error) {
+	if value == "" {
+		return "", nil
+	}
+	u, err := url.Parse(value)
+	if err != nil || u.Scheme != "tcp" || u.Hostname() == "" || u.User != nil ||
+		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("QUACD_URL must be a TCP URL such as tcp://guacd:4822")
+	}
+	port := u.Port()
+	if port == "" {
+		port = "4822"
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return "", fmt.Errorf("QUACD_URL contains an invalid port")
+	}
+	return net.JoinHostPort(u.Hostname(), port), nil
 }
 
 func messageSizeEnv(name string, defaultValue int) (int, error) {
