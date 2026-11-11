@@ -44,6 +44,15 @@ module Deployment.Client
   , callInstanceCheck
   , patchTemplate
   , getTemplateByID
+  , getConnectionCredentials
+  , checkConnectionAccess
+  , getConnections
+  , getConnectionByID
+  , deleteConnection
+  , createConnection
+  , patchConnection
+  , getConnectionGrants
+  , grantConnectionAccess
   ) where
 
 import           Data.Proxy
@@ -97,4 +106,13 @@ getPagedTemplates
   :<|> callGroupCheck
   :<|> getDeploymentGroupResults
   :<|> getAccessibleDeploymentsNames
-  :<|> callInstanceCheck = client api
+  :<|> callInstanceCheck
+  :<|> getConnectionCredentials
+  :<|> checkConnectionAccess
+  :<|> getConnections
+  :<|> getConnectionByID
+  :<|> deleteConnection
+  :<|> createConnection
+  :<|> patchConnection
+  :<|> getConnectionGrants
+  :<|> grantConnectionAccess = client api

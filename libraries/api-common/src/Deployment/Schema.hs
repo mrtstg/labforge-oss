@@ -10,6 +10,7 @@ import           Api
 import           Data.Aeson
 import qualified Data.Map                              as M
 import           Data.Text
+import           Deployment.Models.Connection
 import           Deployment.Models.Deployment
 import           Deployment.Models.Stats
 import           Deployment.Models.Template
@@ -65,3 +66,12 @@ type DeploymentAPI = "api" :> "deployment" :> "templates" :> QueryParam "page" I
   :<|> "api" :> "deployment" :> "deployments" :> "results" :> QueryParam "deploymentId" Int :> QueryParam "groupId" Text :> AuthHeader :> Get '[JSON] [DeploymentExportedCriterion]
   :<|> "api" :> "deployment" :> "deployments" :> "names" :> AuthHeader :> Get '[JSON] [M.Map String Value]
   :<|> "api" :> "deployment" :> "instances" :> DeploymentInstanceCapture :> "check" :> AuthHeader :> Get '[JSON] ()
+  :<|> "api" :> "deployment" :> "connections" :> Capture "ConnectionID" Int :> "credentials" :> Header' '[Required] "X-USER-TOKEN" Text :> AuthHeader :> Get '[JSON] DeploymentConnectionCredentials
+  :<|> "api" :> "deployment" :> "connections" :> Capture "ConnectionID" Int :> "access" :> Header' '[Required] "X-USER-TOKEN" Text :> AuthHeader :> Get '[JSON] ()
+  :<|> "api" :> "deployment" :> "connections" :> QueryParam "page" Int :> AuthHeader :> Get '[JSON] (PagedResponse [DeploymentConnection])
+  :<|> "api" :> "deployment" :> "connections" :> Capture "ConnectionID" Int :> AuthHeader :> Get '[JSON] DeploymentConnection
+  :<|> "api" :> "deployment" :> "connections" :> Capture "ConnectionID" Int :> AuthHeader :> Delete '[JSON] ()
+  :<|> "api" :> "deployment" :> "connections" :> ReqBody '[JSON] DeploymentConnectionCreate :> AuthHeader :> Post '[JSON] ()
+  :<|> "api" :> "deployment" :> "connections" :> Capture "ConnectionID" Int :> ReqBody '[JSON] DeploymentConnectionPatch :> AuthHeader :> Patch '[JSON] ()
+  :<|> "api" :> "deployment" :> "connections" :> Capture "ConnectionID" Int :> "grants" :> AuthHeader :> Get '[JSON] [Text]
+  :<|> "api" :> "deployment" :> "connections" :> Capture "ConnectionID" Int :> "grant" :> Capture "UserID" Text :> AuthHeader :> Get '[JSON] Value

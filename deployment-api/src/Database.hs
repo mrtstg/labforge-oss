@@ -42,6 +42,7 @@ import           Data.Text
 import qualified Data.Text                            as T
 import           Database.Persist.Sql
 import           Database.Persist.TH
+import           Deployment.Models.Connection
 import           Deployment.Models.Deployment
 import           Proxmox.Deploy.Models.Config
 import           Proxmox.Deploy.Models.Config.Network
@@ -83,12 +84,6 @@ DeploymentInstanceData
   lastAccessedTime Int default=0
   lastCheckUpdateTime Int default=0
   deriving Show
-DeploymentInstanceLog
-  ts Int
-  of DeploymentInstanceDataId OnDeleteCascade OnUpdateCascade
-  content Text
-  Primary ts of content
-  deriving Show
 UsedVMID
   num Int
   usedBy DeploymentInstanceDataId OnDeleteCascade OnUpdateCascade
@@ -105,7 +100,27 @@ UsedBridges
   usedBy DeploymentInstanceDataId OnDeleteCascade OnUpdateCascade
   UniqueName
   deriving Show
+ConnectionData
+  name Text Primary
+  ownerId Text
+  protocol DeploymentConnectionType
+  hostname Text
+  port Int
+  username Text Maybe
+  password Text Maybe
+  deriving Show
+ConnectionGrant
+  userId Text
+  to ConnectionDataId OnDeleteCascade OnUpdateCascade
+  Primary userId to
 |]
+
+instance PersistField DeploymentConnectionType where
+  toPersistValue = toPersistValueJSON
+  fromPersistValue = fromPersistValueJSON
+
+instance PersistFieldSql DeploymentConnectionType where
+  sqlType _ = SqlOther "JSONB"
 
 instance PersistField DeploymentCheckPolicy where
   toPersistValue = toPersistValueJSON

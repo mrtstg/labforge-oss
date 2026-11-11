@@ -23,6 +23,8 @@ REALM_ROLES=(
     "jobservice-task-admin"
     "websockify-service"
     "user-lookup"
+    "connection-create"
+    "connection-admin"
 )
 REALM_CLIENTS=(
     "cluster-manager"

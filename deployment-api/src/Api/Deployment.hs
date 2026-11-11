@@ -55,6 +55,7 @@ import qualified Data.Text                                as T
 import           Database
 import           Database.Persist
 import           Database.Persist.Postgresql
+import           Deployment.Models.Connection
 import           Deployment.Models.Deployment
 import           Deployment.Models.Stats
 import           Deployment.Models.Template
@@ -769,7 +770,6 @@ generateGroupDeploymentFilter (Just group) q = let
   case r of
     (Left _) -> sendJSONError err400 (JSONError "badRequest" "Cant get group members" Null)
     (Right users) -> do
-      $(logInfo) $ T.pack $ show (map briefDisplayName users)
       let filteredUsers = filter (qF q . briefDisplayName) users
       pure [DeploymentInstanceDataOwnerId <-. map userID filteredUsers]
 
@@ -933,10 +933,9 @@ getDeploymentInstance instanceId (BearerWrapper token) = do
       if deploymentOwnership == NotOwner then sendJSONError err403 (JSONError "notOwner" "You do not own this instance!" Null) else do
         if deploymentOwnership == DeploymentOwner && deploymentTemplateDataHidden then do
           sendJSONError err403 (JSONError "instanceHidden" "Instance is hidden" Null) else do
-            logs <- runDB $ do
-              if deploymentOwnership /= TemplateOwner then pure [] else do
-                logs <- selectList [ DeploymentInstanceLogOf ==. instanceKey ] [ LimitTo 100, Desc DeploymentInstanceLogTs ]
-                pure $ map (deploymentInstanceLogContent . entityVal) $ reverse logs
+            let logs = []
+            --logs <- selectList [ DeploymentInstanceLogOf ==. instanceKey ] [ LimitTo 100, Desc DeploymentInstanceLogTs ]
+            --pure $ map (deploymentInstanceLogContent . entityVal) $ reverse logs
             let base = DeploymentInstance { instanceVMLinks=M.mapKeys T.pack $ M.map T.pack (if deploymentOwnership == TemplateOwner then deploymentInstanceDataVmLinks else M.filterWithKey (\k _ -> T.pack k `elem` deploymentTemplateDataAvailableVMs) deploymentInstanceDataVmLinks)
               , instanceUser=deploymentInstanceDataOwnerId
               , instanceTitle=deploymentTemplateDataTitle
@@ -1090,7 +1089,8 @@ postInstanceLog instanceId (DeploymentLogRequest { .. }) (BearerWrapper token) =
     (Just (DeploymentInstanceData { .. })) -> do
       isOwner <- isDeploymentTemplateOwner t deploymentInstanceDataParent
       if not isOwner then sendJSONError err403 (JSONError "notOwner" "You do not own this instance!" Null) else do
-        _ <- runDB $ insertUnique_ (DeploymentInstanceLog {deploymentInstanceLogTs=logReqTS, deploymentInstanceLogOf=DeploymentInstanceDataKey instanceId, deploymentInstanceLogContent=logReqMessage})
+        $(logWarn) "postInstanceLog is deprecated!"
+        --_ <- runDB $ insertUnique_ (DeploymentInstanceLog {deploymentInstanceLogTs=logReqTS, deploymentInstanceLogOf=DeploymentInstanceDataKey instanceId, deploymentInstanceLogContent=logReqMessage})
         pure ()
 
 getVMPortSnapshots :: Text -> AppT (DeploymentSnapshotPolicy, Entity DeploymentInstanceData, [ProxmoxSnapshot], ConfigVM)
@@ -1255,6 +1255,152 @@ rollbackVMPort vmPort (Just snapName) (BearerWrapper token) = do
                       (DecodedResult _) -> (pure . pure) ()
                       _otherError -> sendJSONError err500 (JSONError "internalError" "Something went wrong" Null)
 
+checkConnectionAccess :: Int -> Text -> BearerWrapper -> AppT ()
+checkConnectionAccess cId userToken (BearerWrapper token) = do
+  _ <- requireRealmRoles token ["websockify-service"]
+  token' <- lookupToken userToken
+  case token' of
+    InactiveToken -> sendJSONError err403 (JSONError "inactiveUser" "Inactive user token" Null)
+    (ActiveToken { .. }) -> do
+      let connectionKey = (toSqlKey . fromIntegral) cId
+      connectionData' <- runDB $ get connectionKey
+      case connectionData' of
+        Nothing -> sendJSONError err404 (JSONError "notFound" "Connection not found" Null)
+        Just (ConnectionData { .. }) -> do
+          isGranted <- case tokenUUID of
+            Nothing -> pure False
+            Just userId -> runDB $ exists [ConnectionGrantTo ==. connectionKey, ConnectionGrantUserId ==. userId]
+          let canManage = connectionAdminRole `elem` tokenRealmRoles || tokenUUID == Just connectionDataOwnerId
+          unless (canManage || isGranted) $ sendJSONError err403 (JSONError "forbidden" "Access denied" Null)
+
+getConnectionCredentials :: Int -> Text -> BearerWrapper -> AppT DeploymentConnectionCredentials
+getConnectionCredentials cId userToken (BearerWrapper token) = do
+  _ <- requireRealmRoles token ["websockify-service"]
+  token' <- lookupToken userToken
+  case token' of
+    InactiveToken -> sendJSONError err403 (JSONError "inactiveUser" "Inactive user token" Null)
+    _ -> do
+      () <- checkConnectionAccess cId userToken (BearerWrapper token)
+      connectionData' <- runDB $ selectFirst [ ConnectionDataId ==. (toSqlKey . fromIntegral) cId ] []
+      case connectionData' of
+        Nothing -> sendJSONError err404 (JSONError "notFound" "Connection is not found" Null)
+        (Just (Entity _ (ConnectionData { .. }))) -> do
+          pure (DeploymentConnectionCredentials {connectionUsername=fromMaybe "" connectionDataUsername, connectionType=connectionDataProtocol, connectionPort=connectionDataPort, connectionPassword=fromMaybe "" connectionDataPassword, connectionHostname=connectionDataHostname})
+
+connectionAdminRole = "connection-admin"
+connectionCreateRole = "connection-create"
+
+getPagedConnections :: Maybe Int -> BearerWrapper -> AppT (PagedResponse [DeploymentConnection])
+getPagedConnections pageN (BearerWrapper token) = do
+  ~(ActiveToken { .. }) <- requireToken token
+  let page = max 1 $ fromMaybe 1 pageN
+  grantedConnections <- case tokenUUID of
+    Nothing -> pure []
+    Just userId -> runDB $ selectList [ConnectionGrantUserId ==. userId] [] <&> map (connectionGrantTo . entityVal)
+  let ownedConnections = maybe [ConnectionDataId <-. ([] :: [ConnectionDataId])] (\userId -> [ConnectionDataOwnerId ==. userId]) tokenUUID
+  let filter' = if connectionAdminRole `notElem` tokenRealmRoles then [ConnectionDataId <-. grantedConnections] ||. ownedConnections else []
+  totalConnections <- runDB $ count filter'
+  connections <- runDB $ selectList filter' [OffsetBy (pageSize * (page - 1)), LimitTo pageSize]
+  pure $ PagedResponse
+    { responseTotal=totalConnections
+    , responsePageSize=pageSize
+    , responseObjects=map (\(Entity k (ConnectionData { .. })) -> DeploymentConnection {connectionOwnerId=connectionDataOwnerId, connectionName=connectionDataName, connectionId=(fromIntegral . fromSqlKey) k, connectionCredentials=Nothing}) connections
+    }
+
+patchConnection :: Int -> DeploymentConnectionPatch -> BearerWrapper -> AppT ()
+patchConnection connectionId (DeploymentConnectionPatch { connectionPatchCredentials=connectionPatch,.. }) (BearerWrapper token) = let
+  patch :: [Update ConnectionData]
+  patch = [ ConnectionDataName =. fromJust name' | isJust name' ] <> connectionPatches connectionPatch
+  connectionPatches Nothing = []
+  connectionPatches (Just (DeploymentConnectionCredentials { .. })) =
+    [ ConnectionDataHostname =. connectionHostname
+    , ConnectionDataUsername =. Just connectionUsername
+    , ConnectionDataPassword =. Just connectionPassword
+    , ConnectionDataPort =. connectionPort
+    , ConnectionDataProtocol =. connectionType
+    ]
+  name' = fmap T.strip connectionPatchName
+  in do
+  let cId = (toSqlKey . fromIntegral) connectionId
+  ~(ActiveToken { .. }) <- requireToken token
+  connectionData' <- runDB $ selectFirst [ ConnectionDataId ==. cId ] []
+  case connectionData' of
+    Nothing -> sendJSONError err404 (JSONError "notFound" "Connection not found" Null)
+    (Just (Entity _ ConnectionData { .. })) -> do
+      let isAccessed = connectionAdminRole `elem` tokenRealmRoles || tokenUUID == Just connectionDataOwnerId
+      if not isAccessed then sendJSONError err403 (JSONError "forbidden" "You're not owner of connection" Null) else do
+        when (isJust name') $ do
+          let name = fromJust name'
+          when (T.length name == 0 || T.length name > 50) $ sendJSONError err400 (JSONError "badRequest" "Connection name exceeds its length" $ object ["message" .= String "Длина имени превышает допустимый диапазон или нулевая"])
+          nameTaken <- runDB $ exists [ ConnectionDataName ==. name, ConnectionDataId !=. cId ]
+          when nameTaken $ sendJSONError err400 (JSONError "nameTaken" "Connection name is taken" $ object ["message" .= String "Имя подключения занято"])
+        runDB $ updateWhere [ ConnectionDataId ==. cId ] patch
+        pure ()
+
+createConnection :: DeploymentConnectionCreate -> BearerWrapper -> AppT ()
+createConnection (DeploymentConnectionCreate { reqCredentials = DeploymentConnectionCredentials { .. }, .. }) (BearerWrapper token) = do
+  let name = T.strip reqConnectionName
+  ~(ActiveToken { .. }) <- requireManyRealmRoles token [[connectionAdminRole], [connectionCreateRole]]
+  when (isNothing tokenUUID) $ sendJSONError err401 (JSONError "unauthorized" "You can't create connection" Null)
+  when (T.length name == 0 || T.length name > 50) $ sendJSONError err400 (JSONError "badRequest" "Connection name exceeds its length" $ object ["message" .= String "Длина имени превышает допустимый диапазон или нулевая"])
+  nameTaken <- runDB $ exists [ ConnectionDataName ==. name ]
+  if nameTaken then sendJSONError err400 (JSONError "nameTaken" "Connection name is taken" $ object ["message" .= String "Имя подключения занято"]) else do
+    _ <- runDB $ insertUnique (ConnectionData {connectionDataUsername=Just connectionUsername, connectionDataProtocol=connectionType, connectionDataPort=connectionPort, connectionDataPassword=Just connectionPassword, connectionDataOwnerId=fromMaybe "" tokenUUID, connectionDataName=name, connectionDataHostname=connectionHostname})
+    pure ()
+
+deleteConnection :: Int -> BearerWrapper -> AppT ()
+deleteConnection connectionId (BearerWrapper token) = do
+  ~(ActiveToken { .. }) <- requireToken token
+  connectionData' <- runDB $ selectFirst [ ConnectionDataId ==. (toSqlKey . fromIntegral) connectionId ] []
+  case connectionData' of
+    Nothing -> sendJSONError err404 (JSONError "notFound" "Connection not found" Null)
+    (Just (Entity _ ConnectionData { .. })) -> do
+      let isAccessed = connectionAdminRole `elem` tokenRealmRoles || tokenUUID == Just connectionDataOwnerId
+      if not isAccessed then sendJSONError err403 (JSONError "forbidden" "You're not owner of connection" Null) else do
+        runDB $ deleteWhere [ ConnectionDataId ==. (toSqlKey . fromIntegral) connectionId ]
+
+createConnectionGrant :: Int -> Text -> BearerWrapper -> AppT Value
+createConnectionGrant connectionId userUUID (BearerWrapper token) = do
+  ~(ActiveToken { .. }) <- requireToken token
+  connectionData' <- runDB $ selectFirst [ ConnectionDataId ==. (toSqlKey . fromIntegral) connectionId ] []
+  case connectionData' of
+    Nothing -> sendJSONError err404 (JSONError "notFound" "Connection not found" Null)
+    (Just (Entity _ ConnectionData { .. })) -> do
+      let isAccessed = connectionAdminRole `elem` tokenRealmRoles || tokenUUID == Just connectionDataOwnerId
+      if not isAccessed then sendJSONError err403 (JSONError "forbidden" "You're not owner of connection" Null) else do
+        let cId = (toSqlKey . fromIntegral) connectionId
+        accessGranted <- runDB $ exists [ ConnectionGrantTo ==. cId, ConnectionGrantUserId ==. userUUID ]
+        if accessGranted then
+          void $ runDB $ deleteWhere [ ConnectionGrantTo ==. cId, ConnectionGrantUserId ==. userUUID ]
+        else
+          void $ runDB $ insertUnique (ConnectionGrant userUUID cId)
+        pure $ object ["granted" .= not accessGranted]
+
+listConnectionGrants :: Int -> BearerWrapper -> AppT [Text]
+listConnectionGrants connectionId (BearerWrapper token) = do
+  ~(ActiveToken { .. }) <- requireToken token
+  connectionData' <- runDB $ selectFirst [ ConnectionDataId ==. (toSqlKey . fromIntegral) connectionId ] []
+  case connectionData' of
+    Nothing -> sendJSONError err404 (JSONError "notFound" "Connection not found" Null)
+    (Just (Entity _ ConnectionData { .. })) -> do
+      let isAccessed = connectionAdminRole `elem` tokenRealmRoles || tokenUUID == Just connectionDataOwnerId
+      if not isAccessed then sendJSONError err403 (JSONError "forbidden" "You're not owner of connection" Null) else do
+        runDB $ selectList [ConnectionGrantTo ==. (toSqlKey . fromIntegral) connectionId] [] <&> map (connectionGrantUserId . entityVal)
+
+getConnectionByID :: Int -> BearerWrapper -> AppT DeploymentConnection
+getConnectionByID connectionId (BearerWrapper token) = do
+  ~(ActiveToken { .. }) <- requireToken token
+  connectionData' <- runDB $ selectFirst [ ConnectionDataId ==. (toSqlKey . fromIntegral) connectionId ] []
+  case connectionData' of
+    Nothing -> sendJSONError err404 (JSONError "notFound" "Connection not found" Null)
+    (Just (Entity _ ConnectionData { .. })) -> do
+      let canManage = connectionAdminRole `elem` tokenRealmRoles || tokenUUID == Just connectionDataOwnerId
+      isGranted <- case tokenUUID of
+        Nothing -> pure False
+        Just userId -> runDB $ exists [ConnectionGrantTo ==. (toSqlKey . fromIntegral) connectionId, ConnectionGrantUserId ==. userId]
+      if not (canManage || isGranted) then sendJSONError err403 (JSONError "forbidden" "Access denied" Null) else do
+        pure (DeploymentConnection {connectionOwnerId=connectionDataOwnerId, connectionName=connectionDataName, connectionId=connectionId, connectionCredentials=if canManage then Just DeploymentConnectionCredentials {connectionHostname=connectionDataHostname, connectionPassword=fromMaybe "" connectionDataPassword, connectionPort=connectionDataPort, connectionType=connectionDataProtocol, connectionUsername=fromMaybe "" connectionDataUsername} else Nothing})
+
 deploymentServer :: ServerT DeploymentAPI AppT
 deploymentServer = getPagedTemplates
   :<|> deleteTemplate
@@ -1300,3 +1446,12 @@ deploymentServer = getPagedTemplates
   :<|> getDeploymentGroupResults
   :<|> getAccessibleDeploymentsNames
   :<|> callInstanceCheck
+  :<|> getConnectionCredentials
+  :<|> checkConnectionAccess
+  :<|> getPagedConnections
+  :<|> getConnectionByID
+  :<|> deleteConnection
+  :<|> createConnection
+  :<|> patchConnection
+  :<|> listConnectionGrants
+  :<|> createConnectionGrant
