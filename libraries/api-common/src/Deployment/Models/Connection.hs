@@ -81,11 +81,15 @@ instance FromJSON DeploymentConnection where
     <*> v .:? "credentials"
 
 data DeploymentConnectionCredentials = DeploymentConnectionCredentials
-  { connectionType     :: !DeploymentConnectionType
-  , connectionHostname :: !Text
-  , connectionPort     :: !Int
-  , connectionUsername :: !Text
-  , connectionPassword :: !Text
+  { connectionType          :: !DeploymentConnectionType
+  , connectionHostname      :: !Text
+  , connectionPort          :: !Int
+  , connectionUsername      :: !Text
+  , connectionPassword      :: !Text
+  , connectionDomain        :: !Text
+  , connectionRemoteApp     :: !Text
+  , connectionRemoteAppArgs :: !Text
+  , connectionRemoteAppDir  :: !Text
   } deriving (Show, Eq, Ord)
 
 instance ToJSON DeploymentConnectionCredentials where
@@ -95,6 +99,10 @@ instance ToJSON DeploymentConnectionCredentials where
     , "port" .= connectionPort
     , "username" .= connectionUsername
     , "password" .= connectionPassword
+    , "domain" .= connectionDomain
+    , "remoteApp" .= connectionRemoteApp
+    , "remoteAppArgs" .= connectionRemoteAppArgs
+    , "remoteAppDir" .= connectionRemoteAppDir
     ]
 
 instance FromJSON DeploymentConnectionCredentials where
@@ -104,3 +112,7 @@ instance FromJSON DeploymentConnectionCredentials where
     <*> v .: "port"
     <*> v .:? "username" .!= ""
     <*> v .:? "password" .!= ""
+    <*> v .:? "domain" .!= ""
+    <*> v .:? "remoteApp" .!= ""
+    <*> v .:? "remoteAppArgs" .!= ""
+    <*> v .:? "remoteAppDir" .!= ""

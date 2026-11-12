@@ -1105,10 +1105,33 @@ connectionFormFields name (DeploymentConnectionCredentials { .. }) = [shamlet|
   <label .label for=connectionUsername> Имя пользователя
   <div .control>
     <input #connectionUsername .input type=text name=username value=#{connectionUsername} autocomplete=off>
+  <p .help> Можно оставить пустым. Будет запрошен у пользователя.
+<div .field>
+  <label .label for=connectionDomain> Домен
+  <div .control>
+    <input #connectionDomain .input type=text name=domain value=#{connectionDomain} autocomplete=off>
+  <p .help> Можно оставить пустым.
 <div .field>
   <label .label for=connectionPassword> Пароль
   <div .control>
     <input #connectionPassword .input type=password name=password value=#{connectionPassword} autocomplete=new-password>
+  <p .help> Можно оставить пустым. Будет запрошен у пользователя.
+<div .field>
+  <label .label for=connectionRemoteApp> Опубликованное приложение (RemoteApp)
+  <div .control>
+    <input #connectionRemoteApp .input type=text name=remoteApp value=#{connectionRemoteApp}>
+  <p .help> Для RDP: псевдоним опубликованного приложения с префиксом ||, например ||notepad.
+<div .field>
+  <label .label for=connectionRemoteAppArgs> Аргументы приложения
+  <div .control>
+    <input #connectionRemoteAppArgs .input type=text name=remoteAppArgs value=#{connectionRemoteAppArgs}>
+  <p .help> Можно оставить пустым.
+<div .field>
+  <label .label for=connectionRemoteAppDir> Рабочая директория приложения
+  <div .control>
+    <input #connectionRemoteAppDir .input type=text name=remoteAppDir value=#{connectionRemoteAppDir}>
+  <p .help> Путь на терминальном сервере. Можно оставить пустым.
+<p .help> Если все поля RemoteApp оставлены пустыми, используется обычное RDP-подключение к рабочему столу.
 |]
 
 connectionFormData :: Maybe Int -> Html
@@ -1146,7 +1169,11 @@ connectionFormData cId = let
             hostname: fields.get('hostname').trim(),
             port: Number(fields.get('port')),
             username: fields.get('username'),
-            password: fields.get('password')
+            password: fields.get('password'),
+            domain: fields.get('domain').trim(),
+            remoteApp: fields.get('remoteApp').trim(),
+            remoteAppArgs: fields.get('remoteAppArgs'),
+            remoteAppDir: fields.get('remoteAppDir').trim()
           }
         };
         this.enabled = false;
@@ -1333,7 +1360,7 @@ connectionsPage pageN t = do
   let after = Just $ do
         when canCreate $ connectionFormData Nothing
         unless (null managedConnections) connectionAccessFormData
-  let credentials = DeploymentConnectionCredentials RDPConnection "" 3389 "" ""
+  let credentials = DeploymentConnectionCredentials RDPConnection "" 3389 "" "" "" "" "" ""
   (\v -> baseTemplate token Nothing (Just "Подключения") v after) [shamlet|
 <div .container>
   $if canCreate

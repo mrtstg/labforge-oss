@@ -131,6 +131,16 @@ func (h *GuacamoleHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"password": {credentials.Password},
 	}
 	if credentials.Protocol == "rdp" {
+		for name, value := range map[string]string{
+			"domain":          strings.TrimSpace(credentials.Domain),
+			"remote-app":      strings.TrimSpace(credentials.RemoteApp),
+			"remote-app-args": credentials.RemoteAppArgs,
+			"remote-app-dir":  strings.TrimSpace(credentials.RemoteAppDir),
+		} {
+			if strings.TrimSpace(value) != "" {
+				params.Set(name, value)
+			}
+		}
 		params.Set("ignore-cert", "true")
 		params.Set("resize-method", "display-update")
 	}
@@ -338,11 +348,15 @@ func guacamoleUserToken(r *http.Request) string {
 }
 
 type connectionCredentials struct {
-	Protocol string `json:"protocol"`
-	Hostname string `json:"hostname"`
-	Port     int    `json:"port"`
-	Username string `json:"username"`
-	Password string `json:"password"`
+	Protocol      string `json:"protocol"`
+	Hostname      string `json:"hostname"`
+	Port          int    `json:"port"`
+	Username      string `json:"username"`
+	Password      string `json:"password"`
+	Domain        string `json:"domain"`
+	RemoteApp     string `json:"remoteApp"`
+	RemoteAppArgs string `json:"remoteAppArgs"`
+	RemoteAppDir  string `json:"remoteAppDir"`
 }
 
 // Both endpoints use the gateway's cached service token and the original

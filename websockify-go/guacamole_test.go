@@ -23,6 +23,12 @@ func TestGuacamoleTunnel(t *testing.T) {
 	for _, protocol := range []string{"rdp", "vnc", "ssh"} {
 		t.Run("protocol="+protocol, func(t *testing.T) {
 			credentials := connectionCredentials{Protocol: protocol, Hostname: "desktop.internal", Port: 3390}
+			if protocol == "rdp" {
+				credentials.Domain = "LAB"
+				credentials.RemoteApp = "||notepad"
+				credentials.RemoteAppArgs = `"C:\Work\Заметки;😀.txt"`
+				credentials.RemoteAppDir = `C:\Work`
+			}
 			if protocol == "vnc" {
 				credentials.Username = "Лаборатория😀,;."
 				credentials.Password = "пароль😀,;."
@@ -44,11 +50,11 @@ func TestGuacamoleTunnel(t *testing.T) {
 					return err
 				}
 				// Ask in an arbitrary order, including an unconfigured parameter.
-				_, _ = io.WriteString(conn, encodeGuac("args", "VERSION_1_5_0", "domain", "password", "hostname", "username", "port", "ignore-cert", "resize-method", "unknown-option"))
+				_, _ = io.WriteString(conn, encodeGuac("args", "VERSION_1_5_0", "domain", "password", "hostname", "username", "port", "ignore-cert", "resize-method", "remote-app", "remote-app-args", "remote-app-dir", "unknown-option"))
 				for _, expected := range [][]string{
 					{"size", "1600", "900", "144"}, {"audio"}, {"video"},
 					{"image", "image/png", "image/jpeg"},
-					{"connect", "VERSION_1_5_0", "", credentials.Password, "desktop.internal", credentials.Username, fmt.Sprint(credentials.Port), ignoreCert, resizeMethod, ""},
+					{"connect", "VERSION_1_5_0", credentials.Domain, credentials.Password, "desktop.internal", credentials.Username, fmt.Sprint(credentials.Port), ignoreCert, resizeMethod, credentials.RemoteApp, credentials.RemoteAppArgs, credentials.RemoteAppDir, ""},
 				} {
 					if err := expectGuac(r, expected...); err != nil {
 						return err

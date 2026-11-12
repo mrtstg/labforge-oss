@@ -3,6 +3,7 @@
   import { getConsoleLocation } from './lib/console-location.js';
   import { createSession } from './lib/session';
   import { MAX_CLIPBOARD_LENGTH } from './lib/input.js';
+  import type { CredentialField } from './lib/credentials.js';
 
   export let connectionName = '';
 
@@ -19,6 +20,9 @@
   let busy = false;
   let mounted = false;
   let controlsHidden = true;
+  let requiredCredentials: CredentialField[] = [];
+  let username = '';
+  let password = '';
 
   function showNotice(message: string) {
     clearTimeout(noticeTimer);
@@ -37,12 +41,20 @@
     showNotice('');
     state = 'Подключение…';
     desktopName = '';
+    requiredCredentials = [];
+    username = '';
+    password = '';
     if (!connection || !mounted) return;
     session = createSession(host, connection, {
       onState: (value, label) => { connected = value; state = label; },
       onError: message => { error = message; },
       onName: name => { desktopName = name; },
       onClipboard: text => { clipboard = text; showNotice('Получен удалённый буфер обмена.'); },
+      onCredentialsRequired: fields => {
+        requiredCredentials = fields;
+        username = '';
+        password = '';
+      },
     });
   }
 
@@ -56,6 +68,32 @@
       session = null;
     };
   });
+
+  function focusCredentialField(node: HTMLInputElement) {
+    if (node.name === requiredCredentials[0]) node.focus();
+  }
+
+  function provideCredentials() {
+    if (!session) return;
+    error = '';
+    try {
+      session.provideCredentials(username, password);
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : 'Не удалось передать учётные данные.';
+    } finally {
+      password = '';
+    }
+  }
+
+  function cancelCredentials() {
+    session?.dispose();
+    session = null;
+    connected = false;
+    state = 'Отключено';
+    requiredCredentials = [];
+    username = '';
+    password = '';
+  }
 
   async function clipboardAction(action: 'type' | 'read' | 'send') {
     if (busy) return;
@@ -93,7 +131,7 @@
   {#if connection}
     <header class="console-heading">
       <h3 class="text-xl font-semibold">
-        {connectionName || desktopName || 'Консоль подключения'} — <span role="status">{state}</span>
+        {connectionName || desktopName || 'Консоль подключения'} — <span role="status">{requiredCredentials.length ? 'Требуются учётные данные' : state}</span>
       </h3>
       <div class="buttons mb-0">
         <button class="button" aria-expanded={!controlsHidden} aria-controls="console-controls" on:click={() => controlsHidden = !controlsHidden}>
@@ -123,6 +161,43 @@
       {#if notice}<p role="status">{notice}</p>{/if}
     </section>
     {#if error}<p class="has-text-danger" role="alert">{error}</p>{/if}
+    {#if requiredCredentials.length}
+      <div class="modal is-active" role="dialog" aria-modal="true" aria-labelledby="credentials-title">
+        <div class="modal-background"></div>
+        <div class="modal-card">
+          <header class="modal-card-head">
+            <p class="modal-card-title" id="credentials-title">Вход на удалённый сервер</p>
+            <button class="delete" aria-label="Отмена" on:click={cancelCredentials}></button>
+          </header>
+          <section class="modal-card-body">
+            <form id="credentials-form" on:submit|preventDefault={provideCredentials}>
+              {#if requiredCredentials.includes('username')}
+                <div class="field">
+                  <label class="label" for="rdp-username">Имя пользователя</label>
+                  <div class="control">
+                    <input class="input" id="rdp-username" name="username" autocomplete="off" bind:value={username} required use:focusCredentialField />
+                  </div>
+                </div>
+              {/if}
+              {#if requiredCredentials.includes('password')}
+                <div class="field">
+                  <label class="label" for="rdp-password">Пароль</label>
+                  <div class="control">
+                    <input class="input" id="rdp-password" name="password" type="password" autocomplete="off" bind:value={password} required use:focusCredentialField />
+                  </div>
+                </div>
+              {/if}
+              <p class="help">Данные используются только для текущего подключения и не сохраняются. Домен берётся из настроек подключения.</p>
+              {#if error}<p class="has-text-danger" role="alert">{error}</p>{/if}
+            </form>
+          </section>
+          <footer class="modal-card-foot">
+            <button class="button is-success" type="submit" form="credentials-form">Войти</button>
+            <button class="button" on:click={cancelCredentials}>Отмена</button>
+          </footer>
+        </div>
+      </div>
+    {/if}
     <div class="console-viewport" bind:this={host}></div>
   {:else}
     <h1 class="title is-4">Некорректный адрес подключения</h1>

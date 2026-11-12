@@ -1,6 +1,8 @@
 import Guacamole from 'guacamole-common-js';
 import { MAX_CLIPBOARD_LENGTH, textKeysyms } from './input.js';
 import { getDisplaySize } from './display-size.js';
+import { createCredentialPrompt } from './credentials.js';
+import type { CredentialField } from './credentials.js';
 
 export type Connection = { connectionId: string; url: string };
 type Callbacks = {
@@ -8,6 +10,7 @@ type Callbacks = {
   onError: (message: string) => void;
   onName: (name: string) => void;
   onClipboard: (text: string) => void;
+  onCredentialsRequired: (fields: CredentialField[]) => void;
 };
 
 export function createSession(host: HTMLElement, connection: Connection, callbacks: Callbacks) {
@@ -29,6 +32,7 @@ export function createSession(host: HTMLElement, connection: Connection, callbac
   let active = true;
   let connected = false;
   let typing = false;
+  let awaitingCredentials = false;
   const measure = () => getDisplaySize(host.clientWidth, host.clientHeight, window.devicePixelRatio);
   let requestedSize = measure();
   let resizeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -44,15 +48,15 @@ export function createSession(host: HTMLElement, connection: Connection, callbac
   window.addEventListener('blur', release);
 
   keyboard.onkeydown = keysym => {
-    if (active && connected && !typing) client.sendKeyEvent(1, keysym);
+    if (active && connected && !typing && !awaitingCredentials) client.sendKeyEvent(1, keysym);
     return false;
   };
   keyboard.onkeyup = keysym => {
-    if (active && connected) client.sendKeyEvent(0, keysym);
+    if (active && connected && !awaitingCredentials) client.sendKeyEvent(0, keysym);
   };
   for (const source of [mouse, touch]) {
     source.onEach(['mousedown', 'mousemove', 'mouseup'], event => {
-      if (active && connected) client.sendMouseState((event as Guacamole.Mouse.Event).state, true);
+      if (active && connected && !awaitingCredentials) client.sendMouseState((event as Guacamole.Mouse.Event).state, true);
     });
   }
 
@@ -82,6 +86,25 @@ export function createSession(host: HTMLElement, connection: Connection, callbac
   const report = (status: Guacamole.Status) => {
     if (active) callbacks.onError(status.message || 'Не удалось установить соединение.');
   };
+  const credentials = createCredentialPrompt((name, value) => {
+    const writer = new Guacamole.StringWriter(client.createArgumentValueStream('text/plain', name));
+    writer.onack = status => { if (status.isError()) report(status); };
+    writer.sendText(value);
+    writer.sendEnd();
+  }, fields => {
+    awaitingCredentials = fields.length > 0;
+    callbacks.onCredentialsRequired(fields);
+  });
+  client.onrequired = parameters => {
+    if (!active) return;
+    release();
+    try {
+      credentials.request(parameters);
+    } catch (error) {
+      callbacks.onError(error instanceof Error ? error.message : 'Не удалось запросить учётные данные.');
+      client.disconnect();
+    }
+  };
   client.onerror = report;
   tunnel.onerror = report;
   client.onname = name => { if (active) callbacks.onName(name); };
@@ -89,6 +112,7 @@ export function createSession(host: HTMLElement, connection: Connection, callbac
     if (!active) return;
     const wasConnected = connected;
     connected = state === Guacamole.Client.State.CONNECTED;
+    if (state === Guacamole.Client.State.DISCONNECTED) credentials.clear();
     if (wasConnected && !connected) {
       clearTimeout(resizeTimer);
       release();
@@ -99,7 +123,7 @@ export function createSession(host: HTMLElement, connection: Connection, callbac
     callbacks.onState(connected, label);
     if (connected && !wasConnected) {
       updateSize();
-      focus();
+      if (!awaitingCredentials) focus();
     }
   };
   client.onclipboard = (stream, mimetype) => {
@@ -140,15 +164,20 @@ export function createSession(host: HTMLElement, connection: Connection, callbac
   }
 
   return {
+    provideCredentials(username: string, password: string) {
+      if (!active) throw new Error('Подключение закрыто.');
+      credentials.submit(username, password);
+      focus();
+    },
     chord(keys: number[]) {
-      if (!active || !connected || typing) return;
+      if (!active || !connected || typing || awaitingCredentials) return;
       release();
       for (const key of keys) client.sendKeyEvent(1, key);
       for (const key of [...keys].reverse()) client.sendKeyEvent(0, key);
       focus();
     },
     setClipboard(text: string) {
-      if (!active || !connected) throw new Error('Подключение закрыто.');
+      if (!active || !connected || awaitingCredentials) throw new Error('Подключение не готово.');
       if (text.length > MAX_CLIPBOARD_LENGTH) throw new Error('Буфер ограничен 64 КБ текста.');
       const writer = new Guacamole.StringWriter(client.createClipboardStream('text/plain'));
       writer.onack = status => { if (status.isError()) report(status); };
@@ -157,7 +186,7 @@ export function createSession(host: HTMLElement, connection: Connection, callbac
     },
     async typeText(text: string) {
       const keys = textKeysyms(text);
-      if (!active || !connected || typing) return;
+      if (!active || !connected || typing || awaitingCredentials) return;
       release();
       typing = true;
       try {
@@ -175,6 +204,8 @@ export function createSession(host: HTMLElement, connection: Connection, callbac
       release();
       active = false;
       connected = false;
+      client.onrequired = null;
+      credentials.clear();
       clearTimeout(resizeTimer);
       observer.disconnect();
       window.removeEventListener('resize', updateSize);

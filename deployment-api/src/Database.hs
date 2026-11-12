@@ -108,6 +108,10 @@ ConnectionData
   port Int
   username Text Maybe
   password Text Maybe
+  domain Text default=''
+  remoteApp Text default=''
+  remoteAppArgs Text default=''
+  remoteAppDir Text default=''
   deriving Show
 ConnectionGrant
   userId Text

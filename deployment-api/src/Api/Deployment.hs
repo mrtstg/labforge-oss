@@ -1285,7 +1285,7 @@ getConnectionCredentials cId userToken (BearerWrapper token) = do
       case connectionData' of
         Nothing -> sendJSONError err404 (JSONError "notFound" "Connection is not found" Null)
         (Just (Entity _ (ConnectionData { .. }))) -> do
-          pure (DeploymentConnectionCredentials {connectionUsername=fromMaybe "" connectionDataUsername, connectionType=connectionDataProtocol, connectionPort=connectionDataPort, connectionPassword=fromMaybe "" connectionDataPassword, connectionHostname=connectionDataHostname})
+          pure (DeploymentConnectionCredentials {connectionUsername=fromMaybe "" connectionDataUsername, connectionDomain=connectionDataDomain, connectionType=connectionDataProtocol, connectionPort=connectionDataPort, connectionPassword=fromMaybe "" connectionDataPassword, connectionHostname=connectionDataHostname, connectionRemoteApp=connectionDataRemoteApp, connectionRemoteAppArgs=connectionDataRemoteAppArgs,connectionRemoteAppDir=connectionDataRemoteAppDir})
 
 connectionAdminRole = "connection-admin"
 connectionCreateRole = "connection-create"
@@ -1316,6 +1316,10 @@ patchConnection connectionId (DeploymentConnectionPatch { connectionPatchCredent
     [ ConnectionDataHostname =. connectionHostname
     , ConnectionDataUsername =. Just connectionUsername
     , ConnectionDataPassword =. Just connectionPassword
+    , ConnectionDataDomain =. connectionDomain
+    , ConnectionDataRemoteApp =. connectionRemoteApp
+    , ConnectionDataRemoteAppArgs =. connectionRemoteAppArgs
+    , ConnectionDataRemoteAppDir =. connectionRemoteAppDir
     , ConnectionDataPort =. connectionPort
     , ConnectionDataProtocol =. connectionType
     ]
@@ -1345,7 +1349,7 @@ createConnection (DeploymentConnectionCreate { reqCredentials = DeploymentConnec
   when (T.length name == 0 || T.length name > 50) $ sendJSONError err400 (JSONError "badRequest" "Connection name exceeds its length" $ object ["message" .= String "Длина имени превышает допустимый диапазон или нулевая"])
   nameTaken <- runDB $ exists [ ConnectionDataName ==. name ]
   if nameTaken then sendJSONError err400 (JSONError "nameTaken" "Connection name is taken" $ object ["message" .= String "Имя подключения занято"]) else do
-    _ <- runDB $ insertUnique (ConnectionData {connectionDataUsername=Just connectionUsername, connectionDataProtocol=connectionType, connectionDataPort=connectionPort, connectionDataPassword=Just connectionPassword, connectionDataOwnerId=fromMaybe "" tokenUUID, connectionDataName=name, connectionDataHostname=connectionHostname})
+    _ <- runDB $ insertUnique (ConnectionData {connectionDataUsername=Just connectionUsername, connectionDataDomain=connectionDomain, connectionDataProtocol=connectionType, connectionDataPort=connectionPort, connectionDataPassword=Just connectionPassword, connectionDataOwnerId=fromMaybe "" tokenUUID, connectionDataName=name, connectionDataHostname=connectionHostname, connectionDataRemoteApp=connectionRemoteApp, connectionDataRemoteAppDir=connectionRemoteAppDir, connectionDataRemoteAppArgs=connectionRemoteAppArgs})
     pure ()
 
 deleteConnection :: Int -> BearerWrapper -> AppT ()
@@ -1399,7 +1403,7 @@ getConnectionByID connectionId (BearerWrapper token) = do
         Nothing -> pure False
         Just userId -> runDB $ exists [ConnectionGrantTo ==. (toSqlKey . fromIntegral) connectionId, ConnectionGrantUserId ==. userId]
       if not (canManage || isGranted) then sendJSONError err403 (JSONError "forbidden" "Access denied" Null) else do
-        pure (DeploymentConnection {connectionOwnerId=connectionDataOwnerId, connectionName=connectionDataName, connectionId=connectionId, connectionCredentials=if canManage then Just DeploymentConnectionCredentials {connectionHostname=connectionDataHostname, connectionPassword=fromMaybe "" connectionDataPassword, connectionPort=connectionDataPort, connectionType=connectionDataProtocol, connectionUsername=fromMaybe "" connectionDataUsername} else Nothing})
+        pure (DeploymentConnection {connectionOwnerId=connectionDataOwnerId, connectionName=connectionDataName, connectionId=connectionId, connectionCredentials=if canManage then Just DeploymentConnectionCredentials {connectionHostname=connectionDataHostname, connectionPassword=fromMaybe "" connectionDataPassword, connectionPort=connectionDataPort, connectionType=connectionDataProtocol, connectionUsername=fromMaybe "" connectionDataUsername, connectionDomain=connectionDataDomain, connectionRemoteApp=connectionDataRemoteApp,connectionRemoteAppArgs=connectionDataRemoteAppArgs,connectionRemoteAppDir=connectionDataRemoteAppDir} else Nothing})
 
 deploymentServer :: ServerT DeploymentAPI AppT
 deploymentServer = getPagedTemplates
