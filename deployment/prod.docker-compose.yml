@@ -38,6 +38,11 @@ x-loki-dependency: &restart-on-loki
     condition: service_healthy
     restart: true
 
+x-guac-dependency: &restart-on-guac
+  guacd:
+    condition: service_healthy
+    restart: true
+
 x-generic-service-check: &port-healtcheck
   test: timeout 5s bash -c ':> /dev/tcp/127.0.0.1/8000' || exit 1
   interval: 10s
@@ -88,6 +93,11 @@ services:
     restart: unless-stopped
     container_name: labforge-guacd
     hostname: guacd
+    healthcheck:
+      test: timeout 5s bash -c ':> /dev/tcp/127.0.0.1/4822' || exit 1
+      interval: 20s
+      timeout: 10s
+      retries: 5
   nginx:
     profiles: ['app']
     image: labforge-nginx-prod
@@ -107,7 +117,7 @@ services:
       - ../docker.env
       - ../websockify.env
     depends_on:
-      <<: [*restart-on-auth, *restart-on-cluster]
+      <<: [*restart-on-auth, *restart-on-cluster, *restart-on-guac]
   auth-service:
     profiles: ['app']
     image: auth-service
