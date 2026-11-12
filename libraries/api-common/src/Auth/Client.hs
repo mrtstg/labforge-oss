@@ -14,6 +14,9 @@ module Auth.Client
   , getPagedGroupIDMembers
   , getAllGroupIDMembers
   , searchUsers
+  , searchGroups
+  , getAllUserGroups
+  , getGroupByID
   ) where
 
 import           Auth.Schema
@@ -44,4 +47,6 @@ postGrantRequest
   :<|> getUserRealmRoles
   :<|> getPagedGroupIDMembers
   :<|> getAllGroupIDMembers
-  :<|> searchUsers = client api
+  :<|> searchUsers
+  :<|> searchGroups
+  :<|> getGroupByID = client api

@@ -33,3 +33,5 @@ type KeycloakAPI = "realms" :> RealmCapture :> "protocol" :> "openid-connect" :>
   :<|> "admin" :> "realms" :> RealmCapture :> "users" :> UserIDCapture :> AuthHeader :> Get '[JSON] BriefUser
   :<|> "admin" :> "realms" :> RealmCapture :> "users" :> UserIDCapture :> "role-mappings" :> "realm" :> AuthHeader :> Get '[JSON] [RealmRole]
   :<|> "admin" :> "realms" :> RealmCapture :> "users" :> BriefParam :> FirstParam :> MaxParam :> QueryParam "search" Text :> QueryParam "enabled" Bool :> AuthHeader :> Get '[JSON] [BriefUser]
+  :<|> "admin" :> "realms" :> RealmCapture :> "groups" :> FirstParam :> MaxParam :> QueryParam "search" Text :> AuthHeader :> Get '[JSON] [FoundGroup]
+  :<|> "admin" :> "realms" :> RealmCapture :> "groups" :> Capture "groupId" Text :> AuthHeader :> Get '[JSON] FoundGroup

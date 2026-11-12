@@ -117,6 +117,10 @@ ConnectionGrant
   userId Text
   to ConnectionDataId OnDeleteCascade OnUpdateCascade
   Primary userId to
+ConnectionGroupGrant
+  groupId Text
+  to ConnectionDataId OnDeleteCascade OnUpdateCascade
+  Primary groupId to
 |]
 
 instance PersistField DeploymentConnectionType where

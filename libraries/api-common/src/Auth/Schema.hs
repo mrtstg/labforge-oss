@@ -41,3 +41,5 @@ type AuthAPI = "api" :> "auth" :> ReqBody '[JSON] GrantRequest :> Post '[JSON] G
   :<|> "api" :> "auth" :> "groups" :> "id" :> GroupIDCapture :> "members" :> AuthHeader :> QueryParam "page" Int :> Get '[JSON] [BriefUser]
   :<|> "api" :> "auth" :> "groups" :> "id" :> GroupIDCapture :> "members" :> "all" :> AuthHeader :> Get '[JSON] [BriefUser]
   :<|> "api" :> "auth" :> "users" :> "search" :> QueryParam "page" Int :> QueryParam "pageSize" Int :> QueryParam "q" Text :> AuthHeader :> Get '[JSON] [BriefUser]
+  :<|> "api" :> "auth" :> "groups" :> "search" :> QueryParam "page" Int :> QueryParam "pageSize" Int :> QueryParam "q" Text :> AuthHeader :> Get '[JSON] [FoundGroup]
+  :<|> "api" :> "auth" :> "groups" :> "id" :> GroupIDCapture :> AuthHeader :> Get '[JSON] FoundGroup

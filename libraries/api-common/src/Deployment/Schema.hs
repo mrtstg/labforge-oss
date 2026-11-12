@@ -75,3 +75,5 @@ type DeploymentAPI = "api" :> "deployment" :> "templates" :> QueryParam "page" I
   :<|> "api" :> "deployment" :> "connections" :> Capture "ConnectionID" Int :> ReqBody '[JSON] DeploymentConnectionPatch :> AuthHeader :> Patch '[JSON] ()
   :<|> "api" :> "deployment" :> "connections" :> Capture "ConnectionID" Int :> "grants" :> AuthHeader :> Get '[JSON] [Text]
   :<|> "api" :> "deployment" :> "connections" :> Capture "ConnectionID" Int :> "grant" :> Capture "UserID" Text :> AuthHeader :> Get '[JSON] Value
+  :<|> "api" :> "deployment" :> "connections" :> Capture "ConnectionID" Int :> "grant" :> "group" :> Capture "GroupID" Text :> AuthHeader :> Get '[JSON] Value
+  :<|> "api" :> "deployment" :> "connections" :> Capture "ConnectionID" Int :> "grants" :> "group" :> AuthHeader :> Get '[JSON] [Text]

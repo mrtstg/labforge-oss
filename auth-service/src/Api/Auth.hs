@@ -79,6 +79,25 @@ authServer =
   :<|> getPagedGroupIDMembers
   :<|> getAllGroupIDMembers
   :<|> searchUsers
+  :<|> searchGroups
+  :<|> getGroupByID
+
+getGroupByID :: Text -> BearerWrapper -> AppT FoundGroup
+getGroupByID groupUUID (BearerWrapper token) = do
+  _ <- requireRealmRoles token ["group-read"]
+  Config { .. } <- ask
+  withTokenVariable'' $ \t -> runClientApp keycloakEnv $ getRealmGroupByID keycloakRealm groupUUID (BearerWrapper t)
+
+searchGroups :: Maybe Int -> Maybe Int -> Maybe Text -> BearerWrapper -> AppT [FoundGroup]
+searchGroups page' pageSize' q' (BearerWrapper token) = do
+  ~(ActiveToken { .. }) <- requireToken token
+  if any (`elem` tokenRealmRoles) ["user-read", "user-lookup"] then do
+    let page = min 999 $ max 1 $ fromMaybe 1 page'
+    let pageSize = min 100 $ max 10 $ fromMaybe 10 pageSize'
+    let q = fromMaybe "" q'
+    Config { .. } <- ask
+    withTokenVariable'' $ \t -> runClientApp keycloakEnv $ searchRealmGroups keycloakRealm q pageSize page (BearerWrapper t)
+  else sendJSONError err403 (JSONError "unauthorized" "Insufficent permissions" $ object [ "message" .= String "У вас нет прав на выполнение данного действия"])
 
 searchUsers :: Maybe Int -> Maybe Int -> Maybe Text -> BearerWrapper -> AppT [BriefUser]
 searchUsers page' pageSize' q' (BearerWrapper token) = do
@@ -111,13 +130,22 @@ getPagedUserGroups userId (BearerWrapper token) pageN = do
   let page = max 0 $ fromMaybe 1 pageN
   _ <- requireRealmRoles token ["user-read"]
   Config { .. } <- ask
+  -- TODO: caching?
   withTokenVariable'' $ \t -> runClientApp keycloakEnv $ getUserGroups keycloakRealm userId page (BearerWrapper t)
 
 getFullUserGroups :: Text -> BearerWrapper -> AppT [FoundGroup]
 getFullUserGroups userId (BearerWrapper token) = do
   _ <- requireRealmRoles token ["user-read"]
   Config { .. } <- ask
-  withTokenVariable'' $ \t -> runClientApp keycloakEnv  $ getAllUserGroups keycloakRealm userId (BearerWrapper t)
+  groups' <- getOrCacheJsonValue (Just 20) ("full-user-groups-" <> T.unpack userId) $ do
+    r <- withTokenVariable'' $ \t -> runClientApp keycloakEnv  $ getAllUserGroups keycloakRealm userId (BearerWrapper t)
+    (pure . pure) r
+  case groups' of
+    (Left e) -> do
+      $(logError) $ "Cache error: " <> T.pack e
+      sendJSONError err500 (JSONError "internalError" "Failed to retrieve groups" Null)
+    (Right user) -> pure user
+
 
 getPagedGroups :: BearerWrapper -> Maybe Int -> AppT [FoundGroup]
 getPagedGroups (BearerWrapper token) pageN = do

@@ -53,6 +53,8 @@ module Deployment.Client
   , patchConnection
   , getConnectionGrants
   , grantConnectionAccess
+  , grantConnectionGroupAccess
+  , getConnectionGroupGrants
   ) where
 
 import           Data.Proxy
@@ -115,4 +117,6 @@ getPagedTemplates
   :<|> createConnection
   :<|> patchConnection
   :<|> getConnectionGrants
-  :<|> grantConnectionAccess = client api
+  :<|> grantConnectionAccess
+  :<|> grantConnectionGroupAccess
+  :<|> getConnectionGroupGrants = client api

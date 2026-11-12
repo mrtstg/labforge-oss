@@ -26,6 +26,7 @@ module Api.Deployment
 import           Api
 import           Api.BaseUrl
 import           Api.Keycloak.Models
+import           Api.Keycloak.Models.Group                (FoundGroup (groupID))
 import           Api.Keycloak.Models.Introspect
 import           Api.Keycloak.Models.User
 import           Api.Keycloak.Utils
@@ -42,6 +43,7 @@ import           Control.Monad                            (unless, when)
 import           Control.Monad.Logger
 import           Control.Monad.Reader
 import           Data.Aeson
+import           Data.Either
 import           Data.Either                              (fromRight, isLeft)
 import           Data.Functor                             ((<&>))
 import           Data.List                                (find, intercalate,
@@ -1262,6 +1264,7 @@ checkConnectionAccess cId userToken (BearerWrapper token) = do
   case token' of
     InactiveToken -> sendJSONError err403 (JSONError "inactiveUser" "Inactive user token" Null)
     (ActiveToken { .. }) -> do
+      when (isNothing tokenUUID) $ sendJSONError err403 (JSONError "inactiveUser" "Inactive user token" Null)
       let connectionKey = (toSqlKey . fromIntegral) cId
       connectionData' <- runDB $ get connectionKey
       case connectionData' of
@@ -1271,7 +1274,12 @@ checkConnectionAccess cId userToken (BearerWrapper token) = do
             Nothing -> pure False
             Just userId -> runDB $ exists [ConnectionGrantTo ==. connectionKey, ConnectionGrantUserId ==. userId]
           let canManage = connectionAdminRole `elem` tokenRealmRoles || tokenUUID == Just connectionDataOwnerId
-          unless (canManage || isGranted) $ sendJSONError err403 (JSONError "forbidden" "Access denied" Null)
+          groupGranted <- if canManage || isGranted then pure False else do
+            authEnv <- asks $ getEnvFor AuthService
+            userGroups <- withTokenVariable'' $ \t -> defaultRetryClientC authEnv $ getAllUserGroups (fromJust tokenUUID) (BearerWrapper t)
+            grantedGroups <- runDB $ selectList [ConnectionGroupGrantTo ==. connectionKey] [] <&> map (connectionGroupGrantGroupId . entityVal)
+            pure $ any ((`elem` grantedGroups) . groupID) userGroups
+          unless (canManage || isGranted || groupGranted) $ sendJSONError err403 (JSONError "forbidden" "Access denied" Null)
 
 getConnectionCredentials :: Int -> Text -> BearerWrapper -> AppT DeploymentConnectionCredentials
 getConnectionCredentials cId userToken (BearerWrapper token) = do
@@ -1297,8 +1305,14 @@ getPagedConnections pageN (BearerWrapper token) = do
   grantedConnections <- case tokenUUID of
     Nothing -> pure []
     Just userId -> runDB $ selectList [ConnectionGrantUserId ==. userId] [] <&> map (connectionGrantTo . entityVal)
+  groupGrantedConnections <- if connectionAdminRole `elem` tokenRealmRoles then pure [] else case tokenUUID of
+    Nothing -> pure []
+    Just userId -> do
+      authEnv <- asks $ getEnvFor AuthService
+      userGroups <- withTokenVariable'' $ \t -> defaultRetryClientC authEnv $ getAllUserGroups userId (BearerWrapper t)
+      runDB $ selectList [ConnectionGroupGrantGroupId <-. map groupID userGroups] [] <&> map (connectionGroupGrantTo . entityVal)
   let ownedConnections = maybe [ConnectionDataId <-. ([] :: [ConnectionDataId])] (\userId -> [ConnectionDataOwnerId ==. userId]) tokenUUID
-  let filter' = if connectionAdminRole `notElem` tokenRealmRoles then [ConnectionDataId <-. grantedConnections] ||. ownedConnections else []
+  let filter' = if connectionAdminRole `notElem` tokenRealmRoles then [ConnectionDataId <-. (grantedConnections ++ groupGrantedConnections)] ||. ownedConnections else []
   totalConnections <- runDB $ count filter'
   connections <- runDB $ selectList filter' [OffsetBy (pageSize * (page - 1)), LimitTo pageSize]
   pure $ PagedResponse
@@ -1363,6 +1377,30 @@ deleteConnection connectionId (BearerWrapper token) = do
       if not isAccessed then sendJSONError err403 (JSONError "forbidden" "You're not owner of connection" Null) else do
         runDB $ deleteWhere [ ConnectionDataId ==. (toSqlKey . fromIntegral) connectionId ]
 
+createGroupConnectionGrant :: Int -> Text -> BearerWrapper -> AppT Value
+createGroupConnectionGrant connectionId groupUUID (BearerWrapper token) = do
+  ~(ActiveToken { .. }) <- requireToken token
+  connectionData' <- runDB $ selectFirst [ ConnectionDataId ==. (toSqlKey . fromIntegral) connectionId ] []
+  case connectionData' of
+    Nothing -> sendJSONError err404 (JSONError "notFound" "Connection not found" Null)
+    (Just (Entity _ ConnectionData { .. })) -> do
+      let isAccessed = connectionAdminRole `elem` tokenRealmRoles || tokenUUID == Just connectionDataOwnerId
+      if not isAccessed then sendJSONError err403 (JSONError "forbidden" "You're not owner of connection" Null) else do
+        authEnv <- asks $ getEnvFor AuthService
+        r <- withTokenVariable' $ \t -> defaultRetryClientC authEnv $ getGroupByID groupUUID (BearerWrapper t)
+        case r of
+          (Left e) -> do
+            $(logError) $ (T.pack . show) e
+            sendJSONError err400 $ (JSONError "keycloakError" "Failed to get group" Null)
+          (Right _) -> do
+            let cId = (toSqlKey . fromIntegral) connectionId
+            accessGranted <- runDB $ exists [ ConnectionGroupGrantTo ==. cId, ConnectionGroupGrantGroupId ==. groupUUID ]
+            if accessGranted then
+              void $ runDB $ deleteWhere [ ConnectionGroupGrantTo ==. cId, ConnectionGroupGrantGroupId ==. groupUUID ]
+            else
+              void $ runDB $ insertUnique (ConnectionGroupGrant groupUUID cId)
+            pure $ object ["granted" .= not accessGranted]
+
 createConnectionGrant :: Int -> Text -> BearerWrapper -> AppT Value
 createConnectionGrant connectionId userUUID (BearerWrapper token) = do
   ~(ActiveToken { .. }) <- requireToken token
@@ -1379,6 +1417,17 @@ createConnectionGrant connectionId userUUID (BearerWrapper token) = do
         else
           void $ runDB $ insertUnique (ConnectionGrant userUUID cId)
         pure $ object ["granted" .= not accessGranted]
+
+listConnectionGroupGrants :: Int -> BearerWrapper -> AppT [Text]
+listConnectionGroupGrants connectionId (BearerWrapper token) = do
+  ~(ActiveToken { .. }) <- requireToken token
+  connectionData' <- runDB $ selectFirst [ ConnectionDataId ==. (toSqlKey . fromIntegral) connectionId ] []
+  case connectionData' of
+    Nothing -> sendJSONError err404 (JSONError "notFound" "Connection not found" Null)
+    (Just (Entity _ ConnectionData { .. })) -> do
+      let isAccessed = connectionAdminRole `elem` tokenRealmRoles || tokenUUID == Just connectionDataOwnerId
+      if not isAccessed then sendJSONError err403 (JSONError "forbidden" "You're not owner of connection" Null) else do
+        runDB $ selectList [ConnectionGroupGrantTo ==. (toSqlKey . fromIntegral) connectionId] [] <&> map (connectionGroupGrantGroupId . entityVal)
 
 listConnectionGrants :: Int -> BearerWrapper -> AppT [Text]
 listConnectionGrants connectionId (BearerWrapper token) = do
@@ -1402,7 +1451,14 @@ getConnectionByID connectionId (BearerWrapper token) = do
       isGranted <- case tokenUUID of
         Nothing -> pure False
         Just userId -> runDB $ exists [ConnectionGrantTo ==. (toSqlKey . fromIntegral) connectionId, ConnectionGrantUserId ==. userId]
-      if not (canManage || isGranted) then sendJSONError err403 (JSONError "forbidden" "Access denied" Null) else do
+      groupGranted <- if canManage || isGranted then pure False else case tokenUUID of
+        Nothing -> pure False
+        Just userId -> do
+          authEnv <- asks $ getEnvFor AuthService
+          userGroups <- withTokenVariable'' $ \t -> defaultRetryClientC authEnv $ getAllUserGroups userId (BearerWrapper t)
+          grantedGroups <- runDB $ selectList [ConnectionGroupGrantTo ==. (toSqlKey . fromIntegral) connectionId] [] <&> map (connectionGroupGrantGroupId . entityVal)
+          pure $ any ((`elem` grantedGroups) . groupID) userGroups
+      if not (canManage || isGranted || groupGranted) then sendJSONError err403 (JSONError "forbidden" "Access denied" Null) else do
         pure (DeploymentConnection {connectionOwnerId=connectionDataOwnerId, connectionName=connectionDataName, connectionId=connectionId, connectionCredentials=if canManage then Just DeploymentConnectionCredentials {connectionHostname=connectionDataHostname, connectionPassword=fromMaybe "" connectionDataPassword, connectionPort=connectionDataPort, connectionType=connectionDataProtocol, connectionUsername=fromMaybe "" connectionDataUsername, connectionDomain=connectionDataDomain, connectionRemoteApp=connectionDataRemoteApp,connectionRemoteAppArgs=connectionDataRemoteAppArgs,connectionRemoteAppDir=connectionDataRemoteAppDir} else Nothing})
 
 deploymentServer :: ServerT DeploymentAPI AppT
@@ -1459,3 +1515,5 @@ deploymentServer = getPagedTemplates
   :<|> patchConnection
   :<|> listConnectionGrants
   :<|> createConnectionGrant
+  :<|> createGroupConnectionGrant
+  :<|> listConnectionGroupGrants

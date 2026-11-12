@@ -27,7 +27,7 @@ module Api.Pages
 
 import           Api
 import           Api.Keycloak.Models
-import           Api.Keycloak.Models.Group                (FoundGroup (groupName))
+import           Api.Keycloak.Models.Group                (FoundGroup (..))
 import           Api.Keycloak.Models.Introspect
 import           Api.Keycloak.Models.User
 import           Api.Keycloak.Utils
@@ -1218,9 +1218,24 @@ connectionAccessFormData :: Html
 connectionAccessFormData = [shamlet|
 <script>
   document.addEventListener('alpine:init', () => {
-    Alpine.data("connectionAccessForm", (connectionId, users) => ({
+    Alpine.data("connectionAccessForm", (connectionId, users, groups) => ({
       showed: false,
       users: users,
+      groups: groups,
+      mode: "users",
+      get assigned() {
+        return this.mode === "groups" ? this.groups : this.users;
+      },
+      setMode(mode) {
+        if (this.busy) return;
+        this.mode = mode;
+        this.query = "";
+        this.results = [];
+        this.page = 1;
+        this.hasNext = false;
+        this.searching = false;
+        this.searchVersion++;
+      },
       query: "",
       results: [],
       page: 1,
@@ -1229,10 +1244,10 @@ connectionAccessFormData = [shamlet|
       busy: false,
       searchVersion: 0,
       displayName(user) {
-        return [user.firstName, user.lastName].filter(Boolean).join(' ') || user.username || user.id;
+        return user.name || [user.firstName, user.lastName].filter(Boolean).join(' ') || user.username || user.id;
       },
       hasAccess(user) {
-        return this.users.some(item => item.id === user.id);
+        return this.assigned.some(item => item.id === user.id);
       },
       async request(url) {
         const response = await fetch(url);
@@ -1250,10 +1265,10 @@ connectionAccessFormData = [shamlet|
         if (query.length < 2) return;
         this.searching = true;
         try {
-          const users = await this.request('/api/auth/users/search?pageSize=20&q=' + encodeURIComponent(query) + '&page=' + page);
+          const results = await this.request('/api/auth/' + this.mode + '/search?pageSize=20&q=' + encodeURIComponent(query) + '&page=' + page);
           if (version !== this.searchVersion || query !== this.query.trim()) return;
-          this.results = users;
-          this.hasNext = users.length === 20;
+          this.results = results;
+          this.hasNext = results.length === 20;
         } catch (err) {
           if (version === this.searchVersion && query === this.query.trim()) this.addNotification(err.message);
         } finally {
@@ -1264,11 +1279,14 @@ connectionAccessFormData = [shamlet|
         if (this.busy) return;
         this.busy = true;
         try {
-          const result = await this.request('/api/deployment/connections/' + connectionId + '/grant/' + encodeURIComponent(user.id));
+          const mode = this.mode;
+          const granted = mode === 'groups' ? this.groups : this.users;
+          const result = await this.request('/api/deployment/connections/' + connectionId + '/grant/' + (mode === 'groups' ? 'group/' : '') + encodeURIComponent(user.id));
           if (result.granted) {
-            if (!this.hasAccess(user)) this.users.push(user);
+            if (!granted.some(item => item.id === user.id)) granted.push(user);
           } else {
-            this.users = this.users.filter(item => item.id !== user.id);
+            if (mode === 'groups') this.groups = this.groups.filter(item => item.id !== user.id);
+            else this.users = this.users.filter(item => item.id !== user.id);
           }
         } catch (err) {
           this.addNotification(err.message);
@@ -1292,44 +1310,47 @@ connectionAccessModal = let
       <p .modal-card-title> Доступ к подключению
       <button type=button .delete aria-label=Закрыть @click="showed = false">
     <section .modal-card-body>
+      <div .buttons role=group aria-label="Тип доступа">
+        <button type=button .button x-bind:class="{ 'is-link': mode === 'users' }" x-bind:aria-pressed="mode === 'users'" x-bind:disabled="busy" @click="setMode('users')"> Пользователи
+        <button type=button .button x-bind:class="{ 'is-link': mode === 'groups' }" x-bind:aria-pressed="mode === 'groups'" x-bind:disabled="busy" @click="setMode('groups')"> Группы
       <h2 .subtitle.is-5> Доступ выдан
-      <p x-show="users.length === 0"> Доступ пока никому не выдан.
-      <div .table-container x-show="users.length > 0">
+      <p x-show="assigned.length === 0"> Доступ пока никому не выдан.
+      <div .table-container x-show="assigned.length > 0">
         <table .table.is-fullwidth>
           <thead>
             <tr>
-              <th> Пользователь
-              <th> Логин
+              <th x-text="mode === 'groups' ? 'Группа' : 'Пользователь'">
+              <th x-text="mode === 'groups' ? 'ID группы' : 'Логин'">
               <th>
           <tbody>
-            <template x-for="user in users" *{userKey}>
+            <template x-for="user in assigned" *{userKey}>
               <tr>
                 <td x-text="displayName(user)">
-                <td x-text="user.username">
+                <td x-text="mode === 'groups' ? user.id : user.username">
                 <td>
                   <button type=button .button.is-danger.is-outlined.is-small x-bind:disabled="busy" @click="toggleAccess(user)"> Отозвать
-      <h2 .subtitle.is-5.mt-5> Добавить пользователя
+      <h2 .subtitle.is-5.mt-5 x-text="mode === 'groups' ? 'Добавить группу' : 'Добавить пользователя'">
       <form @submit.prevent="search()">
         <div .field.has-addons>
           <div .control.is-expanded>
-            <input .input type=search x-model="query" @input.debounce.300ms="search()" placeholder="Имя, логин или email" aria-label="Поиск пользователей" minlength=2>
+            <input .input type=search x-model="query" @input.debounce.300ms="search()" x-bind:placeholder="mode === 'groups' ? 'Название группы' : 'Имя, логин или email'" x-bind:aria-label="mode === 'groups' ? 'Поиск групп' : 'Поиск пользователей'" minlength=2>
           <div .control>
             <button type=submit .button x-bind:disabled="searching"> Найти
       <p .help> Введите хотя бы два символа.
       <p .mt-3 x-show="searching"> Поиск…
-      <p .mt-3 x-show="!searching && query.trim().length >= 2 && results.length === 0"> Пользователи не найдены.
+      <p .mt-3 x-show="!searching && query.trim().length >= 2 && results.length === 0" x-text="mode === 'groups' ? 'Группы не найдены.' : 'Пользователи не найдены.'">
       <div .table-container x-show="results.length > 0">
         <table .table.is-fullwidth>
           <thead>
             <tr>
-              <th> Пользователь
-              <th> Логин
+              <th x-text="mode === 'groups' ? 'Группа' : 'Пользователь'">
+              <th x-text="mode === 'groups' ? 'ID группы' : 'Логин'">
               <th>
           <tbody>
             <template x-for="user in results" *{userKey}>
               <tr>
                 <td x-text="displayName(user)">
-                <td x-text="user.username">
+                <td x-text="mode === 'groups' ? user.id : user.username">
                 <td>
                   <button type=button .button.is-success.is-small x-bind:disabled="busy || hasAccess(user)" @click="toggleAccess(user)" x-text="hasAccess(user) ? 'Доступ выдан' : 'Выдать доступ'">
       <div .buttons.mt-3>
@@ -1351,11 +1372,17 @@ connectionsPage pageN t = do
     userIds <- globalDecoder' $ defaultRetryClientC deploymentEnv $ C.getConnectionGrants (connectionId connection) userToken
     pure (connectionId connection, userIds)) managedConnections
   users <- gatherUsers $ nub $ concatMap snd grants
+  groupGrants <- mapM (\connection -> do
+    groupIds <- globalDecoder' $ defaultRetryClientC deploymentEnv $ C.getConnectionGroupGrants (connectionId connection) userToken
+    pure (connectionId connection, groupIds)) managedConnections
+  authEnv <- asks $ getEnvFor AuthService
+  groupNames <- genericClientLoseGather (nub $ concatMap snd groupGrants) (\gid -> defaultRetryClientC authEnv $ Auth.getGroupByID gid userToken)
+  let connectionGroups cId = map (\gid -> fromMaybe (FoundGroup gid gid) (M.lookup gid groupNames)) $ fromMaybe [] (lookup cId groupGrants)
   let connectionUsers cId = map (\uid -> fromMaybe (BriefUser uid uid Nothing Nothing Nothing) (M.lookup uid users)) $ fromMaybe [] (lookup cId grants)
   let totallyEmpty = page == 1 && connectionTotal == 0
   let f p = [shamlet|/connections?page=#{preEscapedToHtml p}|]
   let accessState cId ownerId = if canEditConnection token ownerId then
-        [("x-data", "connectionAccessForm(" <> T.pack (show cId) <> "," <> T.decodeUtf8 (LBS.toStrict $ encode $ connectionUsers cId) <> ")"), ("@keydown.escape.window", "showed = false")] else [] :: [(Text, Text)]
+        [("x-data", "connectionAccessForm(" <> T.pack (show cId) <> "," <> T.decodeUtf8 (LBS.toStrict $ encode $ connectionUsers cId) <> "," <> T.decodeUtf8 (LBS.toStrict $ encode $ connectionGroups cId) <> ")"), ("@keydown.escape.window", "showed = false")] else [] :: [(Text, Text)]
   let canCreate = canCreateConnections token
   let after = Just $ do
         when canCreate $ connectionFormData Nothing
