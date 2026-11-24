@@ -250,7 +250,10 @@ genericGroupActionForm templateId groups = [shamlet|
       <div .control>
         <label .checkbox>
           <input .checkbox type=checkbox x-model="force"> Форсировать удаление (игнорирование статусов развертывания)
-  <button type=button .button.is-fullwidth @click="sendRequest"> Выполнить
+  <template x-if="group == '' || group == null">
+    <button type=button .button.is-danger.is-fullwidth disabled> Выберите группу!
+  <template x-if="group != null && group.length > 0">
+    <button type=button .button.is-fullwidth @click="sendRequest"> Выполнить
 |]
 
 imageUsageModalForm :: Int -> [JobserviceImageUsageData] -> Html
@@ -293,8 +296,9 @@ genericLargeSelectForm :: String -> [Text] -> Html
 genericLargeSelectForm bindTo values = let
   variantValues v = [("@click", bindTo <> "=\"" <> T.unpack v <> "\"; showed = false")]
   modalValues = [(":class", "showed ? 'is-active' : ''")]
+  xData = [("x-data", "{showed:false, init() {" <> bindTo <> "=null" <>"}}")]
   in [shamlet|
-<div x-data="{ showed: false }">
+<div *{xData}>
   <div .control.is-fullwidth>
     <input .input.is-clickable type=text placeholder="Нажмите для выбора" readonly x-model=#{preEscapedToMarkup bindTo} @click="showed = true">
   <div .modal *{modalValues}>
