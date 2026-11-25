@@ -10,7 +10,7 @@ COPY labforge-docs/mkdocs.yml labforge-docs/Makefile .
 COPY labforge-docs/docs /usr/src/app/docs
 RUN make build
 
-FROM nginx:1.31.8-trixie
+FROM nginx:1.31.9-trixie
 ARG ssl_dir=deployment/nginx/ssl
 ARG config_dir=deployment/nginx/conf.dev
 ARG nginx_file=deployment/nginx/nginx.conf
