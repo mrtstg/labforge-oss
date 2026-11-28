@@ -602,7 +602,7 @@ deploymentEditPage tid t = do
             'Content-Type': 'application/json'
           }
         }).then(r => {
-          unwrapError(r, () => { window.location.href = "/deployment/my" }, (e) => this.addNotification(e))
+          unwrapError(r, () => { window.location.href = "/deployment/my?q=" + encodeURIComponent(this.title) }, (e) => this.addNotification(e))
         }).catch(err => {
           console.log(err);
         })
@@ -704,7 +704,7 @@ deploymentCreatePage t = do
             'Content-Type': 'application/json'
           }
         }).then(r => {
-          unwrapError(r, () => { window.location.href = "/deployment/my" }, (e) => this.addNotification(e))
+          unwrapError(r, () => { window.location.href = "/deployment/my?q=" + encodeURIComponent(this.title) }, (e) => this.addNotification(e))
         }).catch(err => {
           console.log(err);
         })
@@ -972,6 +972,19 @@ vncPage vmPort t = let
 
 deploymentListPage :: Maybe Int -> Maybe Text -> Maybe BearerWrapper -> AppT Html
 deploymentListPage pageN q t = do
+  let head' = [shamlet|
+<style>
+  .svg__container svg {
+    width: inherit;
+    max-width: max(500px, 85%);
+  }
+
+  .svg__container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+|]
   ~token@(ActiveToken { .. }) <- canCreateDeployments t
   let ~(Just userToken) = t
   let page = unpackPage pageN
@@ -984,6 +997,8 @@ deploymentListPage pageN q t = do
   let foreignOwners = map templateOwner $ filter (\t -> (Just . templateOwner) t /= tokenUUID) deployments
   foreignOwnersMap <- gatherUsers foreignOwners
   let totallyEmpty = page == 1 && totalDeployments == 0
+  krokiEnv <- asks $ getEnvFor KrokiProxy
+  deploymentsSchemas <- genericClientLoseGather deployments (\deployment -> withTokenVariable' $ \token -> defaultRetryClientC krokiEnv $ renderTemplateDiagram (Deployment.Models.Deployment.templateId deployment) (BearerWrapper token))
 
   let searchForm = [shamlet|
 <form action="">
@@ -994,7 +1009,7 @@ deploymentListPage pageN q t = do
   let f p = [shamlet|/deployment/my?page=#{preEscapedToHtml p}&q=#{maybe "" encodeQ q}|]
 
   let hiddenModal = [(":class", "hidden_show ? 'is-active' : ''")] :: [(String, String)]
-  (\v -> baseTemplate token Nothing (Just "Развертывания") v (Just $ genericGroupActionFormData (if null allRoles then Nothing else (Just $ head allRoles)))) [shamlet|
+  (\v -> baseTemplate token (Just head') (Just "Развертывания") v (Just $ genericGroupActionFormData (if null allRoles then Nothing else (Just $ head allRoles)))) [shamlet|
 <div .container>
   $if totallyEmpty
     <h1 .title.is-3> Нет доступных развертываний!
@@ -1003,7 +1018,7 @@ deploymentListPage pageN q t = do
     <h1 .title.is-3> Доступные развертывания
     ^{searchForm}
     <div .columns.is-multiline>
-    $forall (DeploymentTemplate { .. }) <- deployments
+    $forall t@(DeploymentTemplate { .. }) <- deployments
       <div .column x-data="{hidden_show:false}">
         <div .card>
           <div .modal *{hiddenModal}>
@@ -1048,29 +1063,19 @@ deploymentListPage pageN q t = do
                   <a .dropdown-item href=/deployment/#{templateId}/copy> Создать копию
                   <a .dropdown-item href=/deployment/#{templateId}/delete> Удалить
           <div .card-content>
-            <p> Состав развертывания
-            <table .table.is-fullwidth>
-              <thead>
-                <tr>
-                  <th> Название VM
-                  <th> Память/ядер
-                  <th> Родительский шаблон
-                  <th> Подключенные сети
-                  <th> Доступна пользователю
-              <tbody>
-                $forall vm <- templateVMs
-                  $case vm
-                    $of (TemplatedConfigVM { .. })
-                      <tr>
-                        <td> #{configVMName}
-                        <td> #{fromMaybe "-" (fmap show configVMMemory)} / #{fromMaybe "-" (fmap show configVMCores)}
-                        <td> #{configVMParentTemplate}
-                        <td> #{intercalate ", " (map configVMNetworkName (fromMaybe [] configVMNetworks))}
-                        <td>
-                          $if elem (T.pack configVMName) templateAvaiableVMs
-                            Да
-                          $else
-                            Нет
+            $case M.lookup t deploymentsSchemas
+              $of Nothing
+              $of (Just schemaSvg)
+                $if length deployments > 1
+                  <div x-data="{showed:false}">
+                    <button .button.is-fullwidth @click="showed=!showed"> Топология стенда
+                    <template x-if="showed">
+                      <div .svg__container>
+                        #{preEscapedToMarkup schemaSvg}
+                $else
+                  <p> Топология стенда
+                  <div .svg__container>
+                    #{preEscapedToMarkup schemaSvg}
             <p> Развертывание
             ^{genericGroupActionForm templateId allRoles}
           <footer .card-footer>

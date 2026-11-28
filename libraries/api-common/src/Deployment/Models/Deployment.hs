@@ -205,7 +205,7 @@ data DeploymentTemplate = DeploymentTemplate
   , templateHiddenFor      :: ![Text]
   , templateSnapshotPolicy :: !DeploymentSnapshotPolicy
   , templateCriterions     :: ![DeploymentCriterion]
-  , templateCheckPolicy    :: !DeploymentCheckPolicy  } deriving (Show, Eq)
+  , templateCheckPolicy    :: !DeploymentCheckPolicy  } deriving (Show, Eq, Ord)
 
 instance FromJSON DeploymentTemplate where
   parseJSON = withObject "DeploymentTemplate" $ \v -> DeploymentTemplate

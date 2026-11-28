@@ -30,29 +30,31 @@ import           Api.Keycloak.Token
 import           Api.Keycloak.Utils
 import           Api.Kroki
 import           Api.Utils
+import           Auth.Token                           (requireToken)
 import           Config
 import           Control.Monad.Logger
 import           Control.Monad.Reader
 import           Data.Aeson
-import           Data.Functor                    ((<&>))
-import           Data.List                       (nub)
-import qualified Data.Map                        as M
+import           Data.Functor                         ((<&>))
+import           Data.List                            (nub)
+import qualified Data.Map                             as M
 import           Data.Maybe
-import           Data.Text                       (Text)
-import qualified Data.Text                       as T
+import           Data.Text                            (Text)
+import qualified Data.Text                            as T
 import           Database.Persist
-import qualified Deployment.Client               as C
+import qualified Deployment.Client                    as C
 import           Deployment.Models.Deployment
 import           Kroki.Schema
 import           Models.JSONError
 import           Proxmox.Deploy.Models.Config
+import           Proxmox.Deploy.Models.Config.Network
 import           Proxmox.Deploy.Models.Config.VM
 import           Redis.Common
 import           Servant
 import           Service.Environment
 
 renderServer :: ServerT RenderAPI AppT
-renderServer = renderDeploymentTemplate
+renderServer = renderDeploymentInstance :<|> renderDeploymentTemplate
 
 filterLetters = ['a'..'z'] <> ['A'..'Z'] <> ['0'..'9']
 
@@ -74,31 +76,59 @@ generateNetworkLink nMap vmName _ (ConfigVMNetwork { .. }) = do
 --      netName <> "-net" <> " -- " <> vmName <> "-vm: " <> T.pack ip
 --    _ -> netName <> "-net" <> " -- " <> vmName <> "-vm"
 
-renderDeploymentTemplate :: Text -> BearerWrapper -> AppT Text
-renderDeploymentTemplate did (BearerWrapper token) = let
+vms' :: M.Map String String -> M.Map Text Text -> [ConfigVM] -> Text
+vms' nmap dmap = helper "" where
+  helper :: Text -> [ConfigVM] -> Text
+  helper acc [] = acc
+  helper acc (vm:vms) = do
+    let screenedName = T.filter (`elem` filterLetters) $ T.pack $ configVMName vm
+    let name = T.pack $ configVMName vm
+    if T.length screenedName == 0 then helper acc vms else do
+      case M.lookup name dmap of
+        (Just displayValue) -> do
+          let vmDef = "\n" <> screenedName <> "vm" <> "[label=\"" <> name <> "\",URL=\"/vnc/" <> displayValue <> "\",shape=\"hexagon\",fontcolor=\"blue\"]\n"
+          let vmNetAmount = (length . fromMaybe [] . configVMNetworks) vm
+          let vmNetArr = fromMaybe [] $ configVMNetworks vm
+          let netDef = T.intercalate "\n" $ map (generateNetworkLink nmap screenedName vmNetAmount) vmNetArr
+          helper (acc <> vmDef <> netDef) vms
+        Nothing -> do
+          let vmDef = "\n" <> screenedName <> "vm" <> "[label=\"" <> name <> "\",shape=\"hexagon\"]\n"
+          let vmNetAmount = (length . configVMNetworks) vm
+          let vmNetArr = fromMaybe [] $ configVMNetworks vm
+          let netDef = T.intercalate "\n" $ map (generateNetworkLink nmap screenedName vmNetAmount) vmNetArr
+          helper (acc <> vmDef <> netDef) vms
 
-  vms' :: M.Map String String -> M.Map Text Text -> [ConfigVM] -> Text
-  vms' nmap dmap = helper "" where
-    helper :: Text -> [ConfigVM] -> Text
-    helper acc [] = acc
-    helper acc (vm:vms) = do
-      let screenedName = T.filter (`elem` filterLetters) $ T.pack $ configVMName vm
-      let name = T.pack $ configVMName vm
-      if T.length screenedName == 0 then helper acc vms else do
-        case M.lookup name dmap of
-          (Just displayValue) -> do
-            let vmDef = "\n" <> screenedName <> "vm" <> "[label=\"" <> name <> "\",URL=\"/vnc/" <> displayValue <> "\",shape=\"hexagon\",fontcolor=\"blue\"]\n"
-            let vmNetAmount = (length . fromMaybe [] . configVMNetworks) vm
-            let vmNetArr = fromMaybe [] $ configVMNetworks vm
-            let netDef = T.intercalate "\n" $ map (generateNetworkLink nmap screenedName vmNetAmount) vmNetArr
-            helper (acc <> vmDef <> netDef) vms
-          Nothing -> do
-            let vmDef = "\n" <> screenedName <> "vm" <> "[label=\"" <> name <> "\",shape=\"hexagon\"]\n"
-            let vmNetAmount = (length . configVMNetworks) vm
-            let vmNetArr = fromMaybe [] $ configVMNetworks vm
-            let netDef = T.intercalate "\n" $ map (generateNetworkLink nmap screenedName vmNetAmount) vmNetArr
-            helper (acc <> vmDef <> netDef) vms
+renderDeploymentTemplate :: Int -> BearerWrapper -> AppT Text
+renderDeploymentTemplate templateId (BearerWrapper token) = let
 
+  f :: AppT (Maybe Text)
+  f = do
+    deploymentEnv <- asks $ getEnvFor DeploymentService
+    template' <- runClientApp deploymentEnv $ C.getDeploymentTemplate templateId (BearerWrapper token)
+    case template' of
+      (Left e) -> do
+        $(logError) $ T.pack $ "Deployment render error: " <> show e
+        sendJSONError err500 (JSONError "serverError" "Failed to get template" Null)
+      (Right (DeploymentTemplate { .. })) -> do
+        let allNetworks = map (T.pack . configNetworkName) templateNetworks
+        let config :: Text = "graph{\nlayout=\"neato\"\noverlap=\"vpsc\"\nnode[fontsize=\"20\"]\nbeautify=true\nsplines=curved\nratio=0.6\ndefaultdist=10\n" <> T.intercalate "\n" (map (\x -> T.filter (`elem` filterLetters) x <> "net[label=\"" <> x <> "\"]") allNetworks) <> vms' M.empty M.empty templateVMs <> "\n}"
+        krokiEnv <- asks krokiEnv
+        $(logDebug) $ "Rendering schema: " <> config
+        resp <- runClientApp krokiEnv $ renderGraphViz (DiagramRequest config)
+        case resp of
+          (Left e) -> do
+            $(logError) $ "Render error: " <> (T.pack . show) e
+            sendJSONError err400 (JSONError "renderError" "Failed to render graph" Null)
+          (Right r) -> (pure . pure) r
+  in do
+    _ <- requireToken token
+    r <- getOrCacheJsonValue (Just 5) (show templateId <> "-schema") f
+    case r of
+     (Left _) -> sendJSONError err400 (JSONError "renderError" "Failed to render graph" Null)
+     (Right v) -> pure v
+
+renderDeploymentInstance :: Text -> BearerWrapper -> AppT Text
+renderDeploymentInstance did (BearerWrapper token) = let
   f :: AppT (Maybe Text)
   f = do
     deploymentEnv <- asks $ getEnvFor DeploymentService
@@ -121,6 +151,7 @@ renderDeploymentTemplate did (BearerWrapper token) = let
             sendJSONError err400 (JSONError "renderError" "Failed to render graph" Null)
           (Right r) -> (pure . pure) r
   in do
+  _ <- requireToken token
   r <- getOrCacheJsonValue (Just 30) (T.unpack did <> "-schema") f
   case r of
    (Left _) -> sendJSONError err400 (JSONError "renderError" "Failed to render graph" Null)
