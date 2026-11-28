@@ -975,14 +975,17 @@ deploymentListPage pageN q t = do
   let head' = [shamlet|
 <style>
   .svg__container svg {
-    width: inherit;
-    max-width: max(500px, 85%);
+    width: 100%;
+    max-height: 95vh;
   }
 
   .svg__container {
     display: flex;
-    justify-content: center;
     align-items: center;
+  }
+
+  .modal-content {
+    width: 100% !important;
   }
 |]
   ~token@(ActiveToken { .. }) <- canCreateDeployments t
@@ -1066,16 +1069,15 @@ deploymentListPage pageN q t = do
             $case M.lookup t deploymentsSchemas
               $of Nothing
               $of (Just schemaSvg)
-                $if length deployments > 1
-                  <div x-data="{showed:false}">
-                    <button .button.is-fullwidth @click="showed=!showed"> Топология стенда
-                    <template x-if="showed">
-                      <div .svg__container>
-                        #{preEscapedToMarkup schemaSvg}
-                $else
-                  <p> Топология стенда
-                  <div .svg__container>
-                    #{preEscapedToMarkup schemaSvg}
+                <div x-data="{showed:false}">
+                  <button .button.is-fullwidth @click="showed=true"> Топология стенда
+                  <template x-if="showed">
+                    <div .modal.is-active>
+                      <div .modal-background @click="showed=false">
+                      <div .modal-content>
+                        <div .svg__container>
+                          #{preEscapedToMarkup schemaSvg}
+                      <button type=button @click="showed = false" .modal-close.is-large aria-label=close>
             <p> Развертывание
             ^{genericGroupActionForm templateId allRoles}
           <footer .card-footer>
