@@ -13,7 +13,6 @@ module Deployment.Models.Deployment
   , DeploymentCriterionResult(..)
   , DeploymentTemplatePatch(..)
   , DeploymentCheckPolicy(..)
-  , DeploymentLogRequest(..)
   ) where
 
 import           Control.Applicative
@@ -26,16 +25,6 @@ import           Proxmox.Deploy.Models.Config.Network
 import           Proxmox.Deploy.Models.Config.VM
 import           Proxmox.Models.Agent
 import           Proxmox.Utils.Parsers
-
-data DeploymentLogRequest = DeploymentLogRequest { logReqMessage :: !Text, logReqTS :: !Int } deriving (Show, Eq)
-
-instance ToJSON DeploymentLogRequest where
-  toJSON (DeploymentLogRequest msg ts) = object [ "ts" .= ts, "message" .= msg ]
-
-instance FromJSON DeploymentLogRequest where
-  parseJSON = withObject "DeploymentLogRequest" $ \v -> DeploymentLogRequest
-    <$> v .: "message"
-    <*> v .: "ts"
 
 data DeploymentCriterionResult = DeploymentCriterionResult
   { deploymentCriterionResult     :: !ProxmoxExecResponse

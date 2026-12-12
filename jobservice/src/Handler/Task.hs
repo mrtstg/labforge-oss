@@ -41,7 +41,6 @@ import qualified Data.Text                    as T
 import           Data.Word                    (Word64)
 import qualified Deployment.Client            as D
 import           Deployment.Models.Deployment (DeploymentInstance (instanceState),
-                                               DeploymentLogRequest (..),
                                                DeploymentStatus (..))
 import           GHC.Clock                    (getMonotonicTimeNSec)
 import           Handler.AllocateNode

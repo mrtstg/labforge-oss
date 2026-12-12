@@ -30,7 +30,6 @@ module Deployment.Client
   , getTemplatesListByNames
   , deleteDeploymentInstance
   , getUndeployedVMAmount
-  , postInstanceLog
   , hideDeploymentTemplate
   , getVMPortSnapshotPolicy
   , takeVMPortSnapshot
@@ -97,7 +96,6 @@ getPagedTemplates
   :<|> getTemplatesListByNames
   :<|> deleteDeploymentInstance
   :<|> getUndeployedVMAmount
-  :<|> postInstanceLog
   :<|> hideDeploymentTemplate
   :<|> getVMPortSnapshotPolicy
   :<|> takeVMPortSnapshot
