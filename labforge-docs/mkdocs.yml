@@ -55,6 +55,7 @@ nav:
     - Маски действий: usage-guide/action-mask.md
     - Задачи и отмена: usage-guide/tasks.md
     - Ошибки развертывания: usage-guide/deployment-errors.md
+    - Подключение к другим хостам: usage-guide/connections.md
   - Администраторам:
     - Начало работы: admin-guide/index.md
     - Установка:
