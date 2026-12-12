@@ -984,7 +984,7 @@ deploymentListPage pageN q t = do
     align-items: center;
   }
 
-  .modal-content {
+  .modal-content.topology {
     width: 100% !important;
   }
 |]
@@ -1074,7 +1074,7 @@ deploymentListPage pageN q t = do
                   <template x-if="showed">
                     <div .modal.is-active>
                       <div .modal-background @click="showed=false">
-                      <div .modal-content>
+                      <div .modal-content.topology>
                         <div .svg__container>
                           #{preEscapedToMarkup schemaSvg}
                       <button type=button @click="showed = false" .modal-close.is-large aria-label=close>
