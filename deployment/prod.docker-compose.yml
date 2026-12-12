@@ -74,6 +74,8 @@ services:
     command: start-dev
     volumes:
       - ./keycloak/jq:/usr/bin/jq:ro
+    environment:
+      JAVA_OPTS_APPEND: "-XX:-UseBASE64Intrinsics"
     env_file:
       - ../docker.env
     healthcheck:
@@ -94,8 +96,8 @@ services:
     container_name: labforge-guacd
     hostname: guacd
     healthcheck:
-      test: timeout 5s bash -c ':> /dev/tcp/127.0.0.1/4822' || exit 1
-      interval: 20s
+      test: ["CMD", "nc", "-z", "127.0.0.1", "4822"]
+      interval: 10s
       timeout: 10s
       retries: 5
   nginx:
