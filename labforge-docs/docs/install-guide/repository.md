@@ -305,7 +305,7 @@ docker compose --project-name labforge -f deployment/prod.docker-compose.yml --p
 docker exec labforge-nginx nginx -t
 ```
 
-Ожидается **20 сервисов** текущего Compose, отсутствие циклических перезапусков,
+Ожидается **21 сервис** текущего Compose, отсутствие циклических перезапусков,
 успешные проверки nginx. Большинство сервисов не имеет проверок работоспособности контейнеров:
 `running` подтверждает запуск процесса, но не работоспособность приложения.
 Проверьте журналы `labforge-auth`, `labforge-cluster`, `labforge-deployment`,
