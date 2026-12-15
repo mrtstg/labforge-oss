@@ -79,10 +79,17 @@ services:
     env_file:
       - ../docker.env
     healthcheck:
-      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080;echo -e 'GET /health/ready HTTP/1.1\r\nhost: http://localhost\r\nConnection: close\r\n\r\n' >&3;if [ $? -eq 0 ]; then echo 'Healthcheck Successful';exit 0;else echo 'Healthcheck Failed';exit 1;fi;"] 
+      test:
+        - CMD-SHELL
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /realms/master/.well-known/openid-configuration HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          read -r proto code rest <&3 &&
+          test "$$code" = 200
       interval: 20s
       timeout: 15s
       retries: 5
+      start_period: 30s
     depends_on:
       <<: *restart-on-db
   redis:
@@ -91,6 +98,7 @@ services:
     container_name: redis
     hostname: redis
   guacd:
+    profiles: ['app']
     image: guacamole/guacd:1.6.0
     restart: unless-stopped
     container_name: labforge-guacd
