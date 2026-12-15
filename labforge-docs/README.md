@@ -20,7 +20,5 @@ poetry run mkdocs build --strict --site-dir "$LABFORGE_DOCS_SITE"
 ```
 
 Навигация задаётся `mkdocs.yml`, содержимое — `docs/`, зависимости —
-`pyproject.toml`/`poetry.lock`. Процесс обновления, источники истины и
-границы проверки описаны в [сопровождении документации](docs/dev-guide/documentation.md).
-Обычная установка платформы не требует локальной сборки этой документации:
+`pyproject.toml`/`poetry.lock`. Обычная установка платформы не требует локальной сборки этой документации:
 начните с [готовый дистрибутив с GitHub](docs/install-guide/installer.md).

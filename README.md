@@ -26,8 +26,6 @@ poetry run mkdocs serve
 Маршруты для [студента](labforge-docs/docs/user-guide/index.md),
 [преподавателя](labforge-docs/docs/usage-guide/index.md) и
 [администратора](labforge-docs/docs/admin-guide/index.md) разделены.
-[Сопровождение документации](labforge-docs/docs/dev-guide/documentation.md)
-описывает сборку и проверку соответствия релизу.
 
 ## Запуск проекта
 
