@@ -143,7 +143,7 @@ defaultGetTrancactionF statePath = do
       (Left e)                       -> throwError (FileError e)
       (Right d@(TransactionData {})) -> pure d
   else do
-    return (TransactionData M.empty)
+    return (TransactionData M.empty M.empty)
 
 transitionLogF :: Loc -> LogSource -> LogLevel -> LogStr -> IO ()
 transitionLogF _ _ l msg = do
@@ -174,7 +174,7 @@ defaultTransactionState target statePath actions proxmoxState deployConfig = let
   allocateF :: StatefulTransactionT Int
   allocateF = do
     (TransactionState { transactionDeployConfig = (DeployConfig { deployParameters = DeployParams { deployStartVMID = startVMID } }), .. }) <- get
-    (TransactionData vmMap) <- transactionDataGetF
+    (TransactionData vmMap _) <- transactionDataGetF
     let vmIds = map snd $ M.toList vmMap
     nodeMap' <- defaultRetryClient' proxmoxState getActiveNodesVMMap
     case nodeMap' of
